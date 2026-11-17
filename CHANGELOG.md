@@ -8,6 +8,16 @@ a release bumps all four together.
 
 ## Unreleased
 
+## 0.4.2 — 2026-11-17
+
+### Security
+- Trusted Types enforced on extension pages: `require-trusted-types-for 'script'` and
+  `trusted-types zproxy-preview` in the manifest CSP. The only HTML sink, the sandboxed preview
+  iframe's `srcdoc` in `src/utils/sanitize.js`, goes through that one policy.
+- Removed the unused `alarms` and `declarativeNetRequestFeedback` permissions.
+- Threat model section in SECURITY.md; a reason for every permission in `.claude-standards`.
+- CI: `security.yml` (Semgrep, gitleaks, npm audit) and `.gitleaks.toml`.
+
 ## 0.4.1 — 2026-11-12
 
 - README: What's new section and the screenshots in a captioned HTML grid

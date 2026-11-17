@@ -1,3 +1,14 @@
 waive=SEC-EXT-1: an HTTP interception proxy has to see any origin; <all_urls> is optional and requested at first use (README, docs/THREAT_MODEL.md)
 design=own
 design_decided=2026-11-08
+baseline=2026-11
+permission=storage: settings, rules, scope and the history buffer (chrome.storage.local/session)
+permission=webRequest: passive, non-blocking traffic metadata for History and the findings monitor (src/background/passive-observer.js)
+permission=declarativeNetRequest: static Match & Replace rules and Repeater session rules (src/background/dnr-rules.js, src/ui/components/http-send.js)
+permission=declarativeNetRequestWithHostAccess: lets those rules modify requests to hosts the user has granted
+permission=cookies: Cookies view, full cookie CRUD (chrome.cookies in src/background/service-worker.js)
+permission=tabs: active-tab lookup, attach/detach tracking and tab URLs for Intercept, Repeater and Cookies
+permission=sidePanel: opens the ZProxy side panel from the popup (src/ui/popup/popup.js)
+permission=downloads: saves exports (HAR, reports, payload lists) with the Save dialog (src/ui/components/export.js)
+permission=debugger: CDP Fetch/Network domains for pause-edit-forward and response bodies; Chrome does not allow it as optional (src/background/interception.js)
+permission=<all_urls>: optional host permission requested at first use so webRequest, interception, Repeater fetch() and cookies work on any origin the tester scopes

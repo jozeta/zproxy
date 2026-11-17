@@ -7,6 +7,24 @@ export function setTextSafely(element, text) {
   element.textContent = text ?? "";
 }
 
+export const TRUSTED_TYPES_POLICY_NAME = "zproxy-preview";
+
+let policy = null;
+
+/**
+ * The only Trusted Types policy in ZProxy (manifest CSP: `trusted-types zproxy-preview`).
+ * It is used for exactly one thing: the `srcdoc` of the sandboxed, script-less preview iframe
+ * below. Where Trusted Types does not exist (Node tests) the string is returned unchanged.
+ * `fresh` re-creates the policy (tests only).
+ */
+export function toTrustedHtml(htmlText, fresh = false) {
+  const text = htmlText ?? "";
+  const tt = globalThis.trustedTypes;
+  if (!tt || typeof tt.createPolicy !== "function") return text;
+  if (fresh || !policy) policy = tt.createPolicy(TRUSTED_TYPES_POLICY_NAME, { createHTML: (s) => s });
+  return policy.createHTML(text);
+}
+
 /**
  * Renders an HTML body in a sandboxed iframe with scripting disabled.
  * `allow-scripts` and `allow-same-origin` are both intentionally omitted:
@@ -20,7 +38,7 @@ export function renderSandboxedPreview(container, htmlText) {
   const iframe = document.createElement("iframe");
   iframe.setAttribute("sandbox", "");
   iframe.setAttribute("referrerpolicy", "no-referrer");
-  iframe.srcdoc = htmlText ?? "";
+  iframe.srcdoc = toTrustedHtml(htmlText);
   iframe.className = "zp-sandboxed-preview";
   container.appendChild(iframe);
   return iframe;

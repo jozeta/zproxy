@@ -3,7 +3,7 @@
   "name": "ZProxy",
   "short_name": "ZProxy",
   "description": "Inspect. Intercept. Modify. A lightweight, browser-native HTTP interception tool for authorized security testing.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -30,19 +30,17 @@
     "webRequest",
     "declarativeNetRequest",
     "declarativeNetRequestWithHostAccess",
-    "declarativeNetRequestFeedback",
     "cookies",
     "tabs",
     "sidePanel",
     "downloads",
-    "alarms",
     "debugger"
   ],
   "optional_host_permissions": [
     "<all_urls>"
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; base-uri 'none';"
+    "extension_pages": "script-src 'self'; object-src 'self'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types zproxy-preview"
   },
   "minimum_chrome_version": "121"
 }

@@ -2,7 +2,7 @@
 
 **Inspect. Intercept. Modify.**
 
-**Version 0.4.1** · [Changelog](CHANGELOG.md)
+**Version 0.4.2** · [Changelog](CHANGELOG.md)
 
 A lightweight, browser-native Chrome (Manifest V3) extension for inspecting
 and intercepting your own browser's HTTP traffic, inspired by the day-to-day
@@ -112,12 +112,15 @@ calls — so text uses your platform's UI font. The panes in Intercept,
 Repeater, and Findings are resizable: drag the handle between them, or focus
 it and use the arrow keys.
 
-## What's new in 0.4.1
+## What's new in 0.4.2
+
+- Security hardening: Trusted Types are enforced on the extension pages (`require-trusted-types-for 'script'`; one named policy, `zproxy-preview`, for the sandboxed HTML preview).
+- Removed two permissions the code never used: `alarms` and `declarativeNetRequestFeedback`.
+- A threat model in SECURITY.md, a permission budget in `.claude-standards`, and CI that runs Semgrep, gitleaks and `npm audit` on every push.
+
+Older versions: see [CHANGELOG.md](CHANGELOG.md) (0.4.1: ESLint with the no-unsanitized rule, README screenshot grid).
 
 - Development only: ESLint (flat config with the no-unsanitized rule), run by CI before the tests; an unused import and a needless regex escape were removed.
-- README: screenshots in a captioned grid and this section.
-
-Older versions: see [CHANGELOG.md](CHANGELOG.md).
 
 ## Screenshots
 
@@ -157,12 +160,11 @@ test suite (see above).
 |---|---|---|
 | `storage` | Settings, rules, scope, and (optionally) history, via `chrome.storage`. | Install |
 | `webRequest` | Passive, always-on traffic metadata for the History feed — no blocking, so no debugger banner. | Install |
-| `declarativeNetRequest`, `...WithHostAccess`, `...Feedback` | "Static" Match & Replace rules (unconditional header set/remove, redirects) that work without attaching a debugger. | Install |
+| `declarativeNetRequest`, `...WithHostAccess` | "Static" Match & Replace rules (unconditional header set/remove, redirects) that work without attaching a debugger. | Install |
 | `cookies` | Full cookie CRUD in the Cookies view. | Install |
 | `tabs` | Know which tab is active, to scope Intercept/Repeater/Cookies to it. | Install |
 | `sidePanel` | The main UI surface. | Install |
 | `downloads` | Saving HAR/JSON/cURL exports and repeater output as local files. | Install |
-| `alarms` | Reserved for the history-persistence debounce/cleanup timer. | Install |
 | `debugger` | The CDP `Fetch`/`Network` domains that make real pause/edit/forward and response-body access possible. Shows Chrome's own debugging infobar while attached. Chrome does **not** allow this one to be requested at runtime as an optional permission ("Permission 'debugger' cannot be listed as optional") — it's a required permission, shown in the install-time review like every other permission above. | Install |
 | `<all_urls>` (optional host permission) | Lets History/Intercept/Repeater/Cookies observe and act on arbitrary origins, and (for Repeater) lets extension-page `fetch()` bypass CORS so cross-origin responses come back readable. `chrome.webRequest` only ever fires for hosts with a granted host permission, so History needs this too, not just Intercept. | First time you enable Scope, click **Intercept**, or use Repeater/Cookies cross-origin |
 
