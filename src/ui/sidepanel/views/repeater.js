@@ -123,18 +123,35 @@ export function renderRepeater(container, ctx) {
   container.textContent = "";
   const state = ctx.sharedState;
 
-  // First open since the panel loaded: restore saved tabs, then render for real.
-  if (!state.repeaterRestored) {
-    state.repeaterRestored = true;
-    loadSavedTabs().then((saved) => {
+  // Saved tabs are restored once per panel load, through one shared promise:
+  // a second visit before it settles waits for it too, instead of rendering
+  // a blank tab that would then be saved over the restored ones. Until then
+  // a placeholder shows; the container is the panel's shared main area
+  // (always connected), so "still on Repeater?" means "is the placeholder
+  // still in it" — switching views clears it. The returned cleanup forwards
+  // to the real render's cleanup once there is one, so leaving still saves.
+  if (!state.repeaterRestore) {
+    state.repeaterRestore = loadSavedTabs().then((saved) => {
       if (saved?.tabs?.length && !state.repeaterTabs?.length) {
         state.repeaterTabs = saved.tabs.map((t) => ({ ...newTab(t.id), ...t, history: [], historyIndex: -1, group: null, showDiff: false }));
         state.repeaterActiveId = saved.activeId;
         nextTabId = Math.max(nextTabId, saved.nextTabId || 1);
       }
-      if (container.isConnected) renderRepeater(container, ctx);
+      state.repeaterRestored = true;
     });
-    return;
+  }
+  if (!state.repeaterRestored) {
+    const placeholder = el("div", "zp-empty", "Restoring Repeater tabs…");
+    container.appendChild(placeholder);
+    let innerCleanup = null;
+    let left = false;
+    state.repeaterRestore.then(() => {
+      if (!left && placeholder.isConnected) innerCleanup = renderRepeater(container, ctx);
+    });
+    return () => {
+      left = true;
+      innerCleanup?.();
+    };
   }
 
   container.appendChild(el("h2", "zp-view-title", "Repeater"));

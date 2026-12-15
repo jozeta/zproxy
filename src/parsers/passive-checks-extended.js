@@ -288,6 +288,48 @@ function checkJwtClaims(request, response) {
 const COMPROMISED_SCRIPT_DOMAINS = ["polyfill.io", "bootcss.com", "bootcdn.net", "staticfile.org", "staticfile.net", "unionadjs.com", "xhsbpza.com", "union.macoms.la", "newcrbpc.com"];
 const CSRF_FIELD = /name\s*=\s*["']?(?:[\w-]*csrf[\w-]*|[\w-]*xsrf[\w-]*|_token|authenticity_token|__RequestVerificationToken|nonce|anti[-_]?forgery[\w-]*|form_key|__csrf_magic)["'\s>]/i;
 
+// Linear scans for the two constructs checkHtml reads. A lazy regex like
+// /<!--([\s\S]*?)-->/ rescans to the end of the body from every unclosed
+// opener, which made attacker-shaped pages cost seconds per response
+// (tests/parsers.passive-checks-redos.test.js).
+
+/** Each `<form …>…</form>` as {attrs, inner}. A form missing its `</form>` runs to the next `<form` or the end. */
+export function* iterateForms(body) {
+  const lower = body.toLowerCase();
+  let pos = 0;
+  let close = -2; // cached index of the next "</form>" at or after pos; -1 = none left
+  while (pos < lower.length) {
+    const start = lower.indexOf("<form", pos);
+    if (start === -1) return;
+    const next = lower[start + 5];
+    if (next !== undefined && !/[\s>/]/.test(next)) {
+      pos = start + 5; // e.g. <formula> — not a form
+      continue;
+    }
+    const tagEnd = lower.indexOf(">", start);
+    if (tagEnd === -1) return;
+    if (close !== -1 && close < tagEnd) close = lower.indexOf("</form>", tagEnd);
+    const nextOpen = lower.indexOf("<form", tagEnd);
+    let end = close === -1 ? lower.length : close;
+    if (nextOpen !== -1 && nextOpen < end) end = nextOpen;
+    yield { attrs: body.slice(start + 5, tagEnd), inner: body.slice(tagEnd + 1, end) };
+    pos = end;
+  }
+}
+
+/** The text of each closed `<!-- … -->` comment. */
+export function* iterateComments(body) {
+  let pos = 0;
+  while (true) {
+    const start = body.indexOf("<!--", pos);
+    if (start === -1) return;
+    const end = body.indexOf("-->", start + 4);
+    if (end === -1) return; // no closer anywhere after this point, so no later comment can close either
+    yield body.slice(start + 4, end);
+    pos = end + 3;
+  }
+}
+
 function checkHtml(request, response, { isHttps }) {
   const out = [];
   const body = typeof response.body === "string" ? response.body.slice(0, 300_000) : "";
@@ -297,9 +339,7 @@ function checkHtml(request, response, { isHttps }) {
   // Forms
   let csrfReported = false;
   let passwordOverHttpReported = false;
-  for (const form of body.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
-    const attrs = form[1];
-    const inner = form[2];
+  for (const { attrs, inner } of iterateForms(body)) {
     const method = (attrs.match(/method\s*=\s*["']?(\w+)/i) || [])[1] || "get";
     if (!csrfReported && /^post$/i.test(method) && !CSRF_FIELD.test(inner) && /<input\b/i.test(inner)) {
       csrfReported = true;
@@ -334,7 +374,7 @@ function checkHtml(request, response, { isHttps }) {
     out.push(finding("reverse-tabnabbing", "low", "Link opens a new tab with rel=\"opener\"", "The opened page gets a reference to this window and can navigate it to a phishing page (reverse tabnabbing)."));
   }
 
-  const comments = [...body.matchAll(/<!--([\s\S]*?)-->/g)].map((m) => m[1].trim()).filter((c) => /\b(todo|fixme|hack|bug|password|passwd|pwd|secret|admin|debug|api[_-]?key|internal|temporary|remove (this|before))\b/i.test(c));
+  const comments = [...iterateComments(body)].map((c) => c.trim()).filter((c) => /\b(todo|fixme|hack|bug|password|passwd|pwd|secret|admin|debug|api[_-]?key|internal|temporary|remove (this|before))\b/i.test(c));
   if (comments.length) {
     out.push(finding("suspicious-html-comments", "info", "HTML comments mention sensitive topics", `${comments.length} comment(s), e.g. "${clip(comments[0].replace(/\s+/g, " "), 90)}". Developer notes in shipped HTML often reveal credentials, hidden features, or internal paths.`));
   }
@@ -469,7 +509,10 @@ function checkAnyBody(request, response) {
     out.push(finding("credit-card-disclosed", "medium", "Credit card number in response", `${cards} number(s) matching a card format and passing the Luhn check. Full card numbers in responses are a PCI DSS violation — they should be masked.`));
   }
 
-  const emails = new Set((body.match(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g) || []).filter((e) => !/\.(png|jpe?g|gif|svg|webp|css|js)$/i.test(e) && !/@(example\.(com|org|net)|sentry\.io|domain\.com)$/i.test(e)));
+  // Lengths are bounded (RFC 5321: local part ≤64, domain ≤253): unbounded
+  // "+" here backtracked super-linearly on long dotted runs.
+  const emailMatches = body.includes("@") ? body.match(/\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g) : null;
+  const emails = new Set((emailMatches || []).filter((e) => !/\.(png|jpe?g|gif|svg|webp|css|js)$/i.test(e) && !/@(example\.(com|org|net)|sentry\.io|domain\.com)$/i.test(e)));
   if (emails.size) {
     const list = [...emails];
     out.push(finding("email-disclosed", "info", "Email addresses disclosed", `${list.length} address(es), e.g. ${list.slice(0, 3).join(", ")}${list.length > 3 ? ", …" : ""} — harvestable for phishing and username enumeration.`));

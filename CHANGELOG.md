@@ -8,6 +8,20 @@ a release bumps all four together.
 
 ## Unreleased
 
+### Fixed
+- Passive checks could take up to a minute on attacker-shaped response bodies
+  (long dotted runs, repeated JWT-like fragments, unclosed comments or form
+  tags), blocking the background worker and any paused Intercept requests.
+  The email and internal-hostname patterns are now bounded and only run when
+  the body could match, and HTML comments and forms are scanned linearly.
+- History no longer silently stops being saved once it outgrows Chrome's
+  10 MB storage limit (likely since response bodies are captured routinely):
+  it stays under an 8 MB budget by dropping the oldest bodies first, and the
+  History view shows a warning if a save fails or bodies were dropped.
+- Repeater: switching views while saved tabs were being restored could draw
+  Repeater over the other view, or replace the restored tabs with a blank
+  one; leaving Repeater now also saves the editor again.
+
 ## 0.4.2 — 2026-11-17
 
 ### Security

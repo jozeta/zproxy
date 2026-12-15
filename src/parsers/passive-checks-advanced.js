@@ -259,7 +259,12 @@ const PRIVATE_IP = /\b(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|
 // Internal-only DNS names (cloud-internal, corporate) — never meant for outside
 // visitors. ".local"/".lan" are left out: they collide with ordinary JavaScript
 // property access (this.local), and scripts are skipped below for the same reason.
-const INTERNAL_HOSTNAME = /\b(?:[a-z0-9-]+\.)+(?:internal|corp|intranet|localdomain)\b(?![.-][a-z])|\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\.[a-z0-9.-]*(?:ec2\.internal|compute\.internal)\b/i;
+// Repetition is bounded (DNS labels are ≤63 chars; 8 labels is plenty): an
+// unbounded "(?:[a-z0-9-]+\.)+" backtracks super-linearly on long dotted runs
+// in attacker-controlled bodies (tests/parsers.passive-checks-redos.test.js).
+const INTERNAL_HOSTNAME = /\b(?:[a-z0-9-]{1,63}\.){1,8}(?:internal|corp|intranet|localdomain)\b(?![.-][a-z])|\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\.[a-z0-9.-]{0,63}(?:ec2\.internal|compute\.internal)\b/i;
+// Cheap pre-check, so the pattern only runs on text that could match.
+const INTERNAL_SUFFIX = /internal|corp|intranet|localdomain/i;
 // Web/app server version strings rendered into a page (default error pages, footers).
 const IN_PAGE_BANNER = /\b(Apache|nginx|Microsoft-IIS|LiteSpeed|openresty|Jetty|lighttpd|Caddy|gunicorn|Werkzeug|Kestrel|Tomcat|PHP)\/\d+\.\d+(?:\.\d+)?(?:\s*\([^)]{1,40}\))?/;
 
@@ -293,7 +298,8 @@ function checkBody(request, response, { isHttps, html }) {
       out.push(finding("private-ip-disclosure", "info", "Internal IP address disclosed", `"${ip[0]}" appears in the response — it reveals internal network layout to an outside visitor.`));
     }
     const isScript = /javascript|ecmascript/i.test(getHeaderValue(response.headers || [], "content-type") || "");
-    const internalHost = (isScript ? null : scanned.match(INTERNAL_HOSTNAME)) || headerText.match(INTERNAL_HOSTNAME);
+    const findInternal = (text) => (INTERNAL_SUFFIX.test(text) ? text.match(INTERNAL_HOSTNAME) : null);
+    const internalHost = (isScript ? null : findInternal(scanned)) || findInternal(headerText);
     if (internalHost && !INTERNAL_HOSTNAME.test(requestHost)) {
       out.push(finding("internal-hostname-disclosure", "info", "Internal hostname disclosed", `"${clip(internalHost[0], 60)}" — an internal or cloud-private DNS name, revealing infrastructure that isn't meant to be visible from outside.`));
     }

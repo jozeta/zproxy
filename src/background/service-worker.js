@@ -9,7 +9,7 @@ import * as WebSocketInterceptor from "../interception/websocket-interceptor.js"
 import * as Permissions from "./permissions.js";
 import { getSettings, updateSettings, resetSettings } from "../storage/settings.js";
 import { getRules, saveRules, getScope, saveScope, getInterceptRules, saveInterceptRules } from "../storage/rules.js";
-import { getHistory, clearHistory, loadHistory, updateHistoryEntry, applyHistoryPersistence } from "../storage/history.js";
+import { getHistory, clearHistory, loadHistory, updateHistoryEntry, applyHistoryPersistence, getHistoryStatus } from "../storage/history.js";
 import { addHostToScope } from "./scope.js";
 import { onBodyPatched } from "./body-tracker.js";
 import { createFindingsMonitor, scopeIsDefined } from "./findings-monitor.js";
@@ -120,6 +120,7 @@ const handlers = {
   "interceptRules:save": ({ interceptRules }) => saveInterceptRules(interceptRules),
 
   "history:get": () => getHistory(),
+  "history:status": () => getHistoryStatus(),
   "history:clear": async () => {
     await clearHistory();
     findingsMonitor.schedule(0);

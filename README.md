@@ -229,6 +229,10 @@ for the MITM case — deliberately not built here.
 - History defaults to `chrome.storage.session` (memory-only, cleared on
   browser restart) specifically because captured traffic can contain
   `Authorization` headers, session cookies, and tokens.
+  Chrome caps that storage at 10 MB, so History is kept under an 8 MB
+  budget: when it fills up, the oldest entries lose their response bodies
+  first (headers are kept), then the oldest entries go. The History view
+  says when that has happened, or if a save ever fails.
 - Full detail: [`docs/SECURITY.md`](docs/SECURITY.md) and
   [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
 

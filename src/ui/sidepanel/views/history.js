@@ -142,6 +142,14 @@ export function renderHistory(container, ctx) {
     infoIcon("Downloads the currently filtered rows (or everything, if no filter is active) as a Postman Collection v2.1 file, importable directly into Postman/Insomnia.", { label: "About Export Postman" })
   );
 
+  // Storage health (storage/history.js getHistoryStatus): a failed save means
+  // History won't survive a service-worker restart; dropped bodies mean the
+  // size budget kicked in. Hidden while neither applies.
+  const storageNotice = el("div", "zp-warning");
+  storageNotice.style.whiteSpace = "pre-line";
+  storageNotice.hidden = true;
+  container.appendChild(storageNotice);
+
   container.appendChild(toolbar);
 
   const typeToolbar = el("div", "zp-toolbar");
@@ -485,10 +493,23 @@ export function renderHistory(container, ctx) {
 
   async function refresh() {
     const myToken = ++refreshToken;
-    const next = await ctx.api("history:get");
+    const [next, status] = await Promise.all([ctx.api("history:get"), ctx.api("history:status").catch(() => null)]);
     if (myToken !== refreshToken) return;
     entries = next;
+    renderStorageNotice(status);
     applyFilters();
+  }
+
+  function renderStorageNotice(status) {
+    const messages = [];
+    if (status?.persistError) {
+      messages.push(`History couldn't be saved (${status.persistError}). It's kept in memory for now, but will be lost if the browser or ZProxy's background worker restarts. Clear history or lower "Max body bytes stored per entry" in Settings.`);
+    }
+    if (status?.droppedBodies > 0) {
+      messages.push(`To stay within the ${Math.round(status.budgetBytes / 1024 / 1024)} MB storage limit, ZProxy dropped ${status.droppedBodies} response bod${status.droppedBodies === 1 ? "y" : "ies"} from the oldest entries (their headers are kept).`);
+    }
+    storageNotice.hidden = messages.length === 0;
+    storageNotice.textContent = messages.map((m) => `⚠ ${m}`).join("\n");
   }
   refresh();
 
