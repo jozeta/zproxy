@@ -282,7 +282,7 @@ function buildRequestPanel(request, editable, columnLabel) {
 }
 
 /** Builds one self-contained response panel (status line + Headers/Body/Cookies/Security/Raw/Preview tabs), or a "no response" placeholder. Returns {element, snapshot} — see buildRequestPanel(). `requestUrl` is only used for the Security tab's scheme-dependent checks (HSTS, cookies-over-HTTP). */
-function buildResponsePanel(response, editable, columnLabel, requestUrl) {
+function buildResponsePanel(response, editable, columnLabel, requestUrl, keptFindings = null) {
   const col = el("div", "zp-inspector-col");
   if (columnLabel) col.appendChild(el("div", "zp-col-title", columnLabel));
 
@@ -326,7 +326,8 @@ function buildResponsePanel(response, editable, columnLabel, requestUrl) {
   });
 
   const isHtml = (response.mimeType || "").includes("html");
-  const findings = checkResponse({ url: requestUrl }, response);
+  // keptFindings: the History entry's findings saved before the storage budget dropped its body.
+  const findings = keptFindings ?? checkResponse({ url: requestUrl }, response);
 
   const tabDefs = [
     { id: "headers", label: `Headers (${(response.headers || []).length})`, render: (p) => p.appendChild(headerTable.element) },
@@ -406,7 +407,7 @@ export function createInspector() {
     }
   }
 
-  function renderResponseTab(response, editable, original, requestUrl) {
+  function renderResponseTab(response, editable, original, requestUrl, keptFindings) {
     resHost.textContent = "";
     if (original) {
       const diffRow = el("div", "zp-diff-row");
@@ -417,7 +418,7 @@ export function createInspector() {
       resHost.appendChild(diffRow);
       refs.response = editedPanel;
     } else {
-      const panel = buildResponsePanel(response, editable, null, requestUrl);
+      const panel = buildResponsePanel(response, editable, null, requestUrl, keptFindings);
       resHost.appendChild(panel.element);
       refs.response = panel;
     }
@@ -438,7 +439,7 @@ export function createInspector() {
     const resEdited = diff?.kind === "response" ? diff.edited : item?.response;
     const resOriginal = diff?.kind === "response" ? diff.original : null;
     renderRequestTab(reqEdited, requestEditable, reqOriginal);
-    renderResponseTab(resEdited, responseEditable, resOriginal, item?.request?.url);
+    renderResponseTab(resEdited, responseEditable, resOriginal, item?.request?.url, item?.droppedBodyFindings);
     if (defaultTab) outerTabs.show(defaultTab);
   }
 

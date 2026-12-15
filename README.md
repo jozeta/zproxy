@@ -2,7 +2,7 @@
 
 **Inspect. Intercept. Modify.**
 
-**Version 0.4.2** · [Changelog](CHANGELOG.md)
+**Version 0.4.3** · [Changelog](CHANGELOG.md)
 
 A lightweight, browser-native Chrome (Manifest V3) extension for inspecting
 and intercepting your own browser's HTTP traffic, inspired by the day-to-day
@@ -112,15 +112,16 @@ calls — so text uses your platform's UI font. The panes in Intercept,
 Repeater, and Findings are resizable: drag the handle between them, or focus
 it and use the arrow keys.
 
-## What's new in 0.4.2
+## What's new in 0.4.3
 
-- Security hardening: Trusted Types are enforced on the extension pages (`require-trusted-types-for 'script'`; one named policy, `zproxy-preview`, for the sandboxed HTML preview).
-- Removed two permissions the code never used: `alarms` and `declarativeNetRequestFeedback`.
-- A threat model in SECURITY.md, a permission budget in `.claude-standards`, and CI that runs Semgrep, gitleaks and `npm audit` on every push.
+A fix release from a bug check and code review:
 
-Older versions: see [CHANGELOG.md](CHANGELOG.md) (0.4.1: ESLint with the no-unsanitized rule, README screenshot grid).
+- Passive checks no longer stall on hostile pages: a crafted response body could keep ZProxy's background worker busy for up to a minute, holding up paused Intercept requests. Those bodies now take milliseconds.
+- History stays saveable: once it outgrew Chrome's 10 MB storage limit it silently stopped being saved. It now keeps under 8 MB by dropping the oldest response bodies first (their findings are kept), and the History view says when that happens or if a save fails.
+- Form checks read the right part of the page on pages with characters like "İ" and with custom elements such as `<form-field>`.
+- Repeater no longer draws over another view, or loses restored tabs, when you switch views while it opens.
 
-- Development only: ESLint (flat config with the no-unsanitized rule), run by CI before the tests; an unused import and a needless regex escape were removed.
+Older versions: see [CHANGELOG.md](CHANGELOG.md) (0.4.2: Trusted Types on extension pages, two unused permissions removed, security CI).
 
 ## Screenshots
 

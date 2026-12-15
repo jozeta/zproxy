@@ -4,7 +4,7 @@
 // toolbar icon — visible even with the side panel closed. The side panel's
 // Findings nav badge reads the same summary (findings:summary / the
 // findings:summary-changed push), so the two always agree.
-import { checkResponse, SEVERITY_ORDER } from "../parsers/passive-checks.js";
+import { findingsForEntry, SEVERITY_ORDER } from "../parsers/passive-checks.js";
 
 /** True when Scope has at least one Include pattern — "a scope is defined". */
 export function scopeIsDefined(scope) {
@@ -47,11 +47,12 @@ const cache = new Map();
 const MAX_CACHED = 5000;
 
 function cachedFindings(entry) {
-  const key = `${entry.id}|${entry.startedAt}|${entry.response?.body?.length ?? -1}`;
+  // A kept snapshot (body dropped for space) gets its own key, never a re-scan of the body-less entry.
+  const key = `${entry.id}|${entry.startedAt}|${entry.droppedBodyFindings ? "kept" : entry.response?.body?.length ?? -1}`;
   let findings = cache.get(key);
   if (!findings) {
     if (cache.size >= MAX_CACHED) cache.clear();
-    findings = checkResponse(entry.request, entry.response);
+    findings = findingsForEntry(entry);
     cache.set(key, findings);
   }
   return findings;

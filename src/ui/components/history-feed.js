@@ -2,23 +2,25 @@
 // every history:new-entry push (History, Dashboard, Findings). A page load
 // can complete dozens of requests in a burst, and each push used to trigger
 // a full history:get round-trip plus a passive-check scan of every entry.
-import { checkResponse } from "../../parsers/passive-checks.js";
+import { findingsForEntry } from "../../parsers/passive-checks.js";
 
 // Keyed by id+startedAt rather than the entry object: history:get returns
 // fresh copies every time, so object identity never survives a refresh.
-// A captured request/response only ever changes in one way after capture —
-// its response body arriving late from CDP (background/body-tracker.js) —
-// so the body's length is part of the key; tag/comment edits don't matter.
+// A captured exchange only changes in two ways after capture — its body
+// arriving late from CDP (background/body-tracker.js), or being dropped by
+// the storage budget, which keeps its findings (droppedBodyFindings) — so
+// both show in the key; tag/comment edits don't matter.
 const findingsCache = new Map();
 const MAX_CACHED = 5000;
 
-/** checkResponse(entry.request, entry.response), memoized per History entry. */
+/** findingsForEntry(entry), memoized per History entry. */
 export function findingsFor(entry) {
-  const key = `${entry.id}|${entry.startedAt}|${entry.response?.body?.length ?? -1}`;
+  // A kept snapshot (body dropped for space) gets its own key, never a re-scan of the body-less entry.
+  const key = `${entry.id}|${entry.startedAt}|${entry.droppedBodyFindings ? "kept" : entry.response?.body?.length ?? -1}`;
   let findings = findingsCache.get(key);
   if (!findings) {
     if (findingsCache.size >= MAX_CACHED) findingsCache.clear();
-    findings = checkResponse(entry.request, entry.response);
+    findings = findingsForEntry(entry);
     findingsCache.set(key, findings);
   }
   return findings;

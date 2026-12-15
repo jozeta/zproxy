@@ -293,23 +293,29 @@ const CSRF_FIELD = /name\s*=\s*["']?(?:[\w-]*csrf[\w-]*|[\w-]*xsrf[\w-]*|_token|
 // opener, which made attacker-shaped pages cost seconds per response
 // (tests/parsers.passive-checks-redos.test.js).
 
+/** Index of the next real `<form` tag at or after `from` (not `<formula>`, `<form-field>`, …), or -1. */
+function findFormOpen(lower, from) {
+  for (let i = lower.indexOf("<form", from); i !== -1; i = lower.indexOf("<form", i + 5)) {
+    const next = lower[i + 5];
+    if (next === undefined || /[\s>/]/.test(next)) return i;
+  }
+  return -1;
+}
+
 /** Each `<form …>…</form>` as {attrs, inner}. A form missing its `</form>` runs to the next `<form` or the end. */
 export function* iterateForms(body) {
-  const lower = body.toLowerCase();
+  // ASCII-only lowercasing keeps every index identical to `body`'s: a full
+  // toLowerCase() turns "İ" into two code units, shifting every slice after it.
+  const lower = body.replace(/[A-Z]/g, (c) => c.toLowerCase());
   let pos = 0;
   let close = -2; // cached index of the next "</form>" at or after pos; -1 = none left
   while (pos < lower.length) {
-    const start = lower.indexOf("<form", pos);
+    const start = findFormOpen(lower, pos);
     if (start === -1) return;
-    const next = lower[start + 5];
-    if (next !== undefined && !/[\s>/]/.test(next)) {
-      pos = start + 5; // e.g. <formula> — not a form
-      continue;
-    }
     const tagEnd = lower.indexOf(">", start);
     if (tagEnd === -1) return;
     if (close !== -1 && close < tagEnd) close = lower.indexOf("</form>", tagEnd);
-    const nextOpen = lower.indexOf("<form", tagEnd);
+    const nextOpen = findFormOpen(lower, tagEnd);
     let end = close === -1 ? lower.length : close;
     if (nextOpen !== -1 && nextOpen < end) end = nextOpen;
     yield { attrs: body.slice(start + 5, tagEnd), inner: body.slice(tagEnd + 1, end) };

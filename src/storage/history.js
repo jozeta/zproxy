@@ -2,6 +2,7 @@
 // by default (in-memory, cleared on browser restart — see docs/SECURITY.md)
 // and optionally chrome.storage.local if the user opts into persistence.
 import { getSettings } from "./settings.js";
+import { checkResponse } from "../parsers/passive-checks.js";
 
 let memoryHistory = [];
 let loaded = false;
@@ -89,7 +90,7 @@ function bodySides(entry) {
  * Request/response metadata outlives bodies because it's small and still
  * useful; the newest bodies are the ones a tester is looking at.
  */
-export function fitToBudget(entries, budget, sizeOf = cachedSize) {
+export function fitToBudget(entries, budget, sizeOf = cachedSize, beforeDrop = keepFindings) {
   let total = entries.reduce((sum, e) => sum + sizeOf(e), 0);
   let droppedBodies = 0;
   let droppedEntries = 0;
@@ -97,6 +98,7 @@ export function fitToBudget(entries, budget, sizeOf = cachedSize) {
     const sides = bodySides(entries[i]);
     if (sides.length === 0) continue;
     const before = sizeOf(entries[i]);
+    beforeDrop(entries[i]);
     for (const side of sides) {
       side.body = null;
       side.bodyDropped = true;
@@ -110,6 +112,13 @@ export function fitToBudget(entries, budget, sizeOf = cachedSize) {
     droppedEntries++;
   }
   return { droppedBodies, droppedEntries };
+}
+
+// Snapshot the entry's findings before its body goes (see findingsForEntry in
+// parsers/passive-checks.js): body-based findings — leaked secrets, card
+// numbers, error pages — would otherwise vanish from Findings and the badge.
+function keepFindings(entry) {
+  if (!entry.droppedBodyFindings) entry.droppedBodyFindings = checkResponse(entry.request, entry.response);
 }
 
 let droppedBodiesTotal = 0;

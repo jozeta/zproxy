@@ -8,6 +8,8 @@ a release bumps all four together.
 
 ## Unreleased
 
+## 0.4.3 — 2026-12-15
+
 ### Fixed
 - Passive checks could take up to a minute on attacker-shaped response bodies
   (long dotted runs, repeated JWT-like fragments, unclosed comments or form
@@ -21,6 +23,19 @@ a release bumps all four together.
 - Repeater: switching views while saved tabs were being restored could draw
   Repeater over the other view, or replace the restored tabs with a blank
   one; leaving Repeater now also saves the editor again.
+- Form checks (missing CSRF token, password form over HTTP) read the wrong
+  part of the page when text before a form contained characters such as
+  "İ" that change length when lowercased, and stopped at custom elements
+  whose names start with "form" (`<form-field>`, `<formly-form>`).
+- Findings based on a response body are kept when the History budget drops
+  that body, instead of disappearing from Findings, the inspector and the
+  toolbar badge.
+- package-lock.json: three dev dependencies had their version mislabelled
+  0.4.2 by the previous release's version bump.
+
+### Security
+- CI: the dependency-review job no longer asks for `pull-requests: write`,
+  which it never used.
 
 ## 0.4.2 — 2026-11-17
 

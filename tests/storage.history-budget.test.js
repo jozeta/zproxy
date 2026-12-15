@@ -41,7 +41,8 @@ test("entries under the budget are left alone", () => {
 
 test("over budget, the OLDEST bodies are dropped first and the entries are kept", () => {
   const entries = [entry(5000), entry(5000), entry(5000)];
-  const budget = estimateEntrySize(entries[2]) + 2 * estimateEntrySize({ ...entries[0], response: { ...entries[0].response, body: null } }) + 200;
+  // Room for the two oldest entries without their bodies, plus the findings each keeps (~0.5 KB).
+  const budget = estimateEntrySize(entries[2]) + 2 * (estimateEntrySize({ ...entries[0], response: { ...entries[0].response, body: null } }) + 1000);
   const result = fitToBudget(entries, budget);
   assert.equal(entries.length, 3);
   assert.equal(entries[0].response.body, null);
@@ -85,4 +86,16 @@ test("a failed save is reported in the status instead of only the console", asyn
   await addHistoryEntry(entry(10));
   await flushHistory();
   assert.equal(getHistoryStatus().persistError, null); // cleared by the next successful save
+});
+
+test("findings found in a body survive the budget dropping that body", async () => {
+  const { findingsForEntry } = await import("../src/parsers/passive-checks.js");
+  quota = 10 * 1024 * 1024;
+  const leaky = entry(0);
+  leaky.response.headers = [{ name: "Content-Type", value: "text/plain" }];
+  leaky.response.body = "card on file: 4111 1111 1111 1111 " + "x".repeat(150_000);
+  await addHistoryEntry(leaky);
+  for (let i = 0; i < 80; i++) await addHistoryEntry(entry(200_000)); // pushes the leaky body out
+  assert.equal(leaky.response.body, null);
+  assert.ok(findingsForEntry(leaky).some((f) => f.id === "credit-card-disclosed"));
 });

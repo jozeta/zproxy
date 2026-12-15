@@ -229,3 +229,13 @@ export function checkResponse(request, response) {
 
   return findings.sort((a, b) => SEVERITY_ORDER.indexOf(b.severity) - SEVERITY_ORDER.indexOf(a.severity));
 }
+
+/**
+ * A History entry's findings. When the storage budget dropped the entry's
+ * body (storage/history.js fitToBudget), the findings computed just before
+ * are kept on the entry as droppedBodyFindings — re-running the checks on
+ * the body-less entry would silently lose every body-based finding.
+ */
+export function findingsForEntry(entry) {
+  return entry.droppedBodyFindings ?? checkResponse(entry.request, entry.response);
+}

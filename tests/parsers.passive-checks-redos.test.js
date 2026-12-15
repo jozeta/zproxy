@@ -55,3 +55,19 @@ test("iterateComments: closed comments only, in order", async () => {
   assert.deepEqual([...iterateComments("a<!-- one -->b<!--two-->c<!-- never closed")], [" one ", "two"]);
   assert.deepEqual([...iterateComments("no comments")], []);
 });
+
+test("iterateForms keeps positions right when text before a form changes length when lowercased (İ)", async () => {
+  const { iterateForms } = await import("../src/parsers/passive-checks-extended.js");
+  const body = "İletişim GİRİŞ ".repeat(10) + '<form method="post"><input name="csrf_token"></form>';
+  const [form] = [...iterateForms(body)];
+  assert.equal(form.attrs, ' method="post"');
+  assert.equal(form.inner, '<input name="csrf_token">');
+});
+
+test("iterateForms doesn't end a form at a custom element whose name starts with 'form'", async () => {
+  const { iterateForms } = await import("../src/parsers/passive-checks-extended.js");
+  const body = "<form method=post><input name=q><formly-form><input type=hidden name=_token></formly-form></form>";
+  const forms = [...iterateForms(body)];
+  assert.equal(forms.length, 1);
+  assert.match(forms[0].inner, /name=_token/);
+});
