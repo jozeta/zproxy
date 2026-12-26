@@ -2,7 +2,7 @@
 
 **Inspect. Intercept. Modify.**
 
-**Version 0.4.5** · [Changelog](CHANGELOG.md)
+**Version 0.4.6** · [Changelog](CHANGELOG.md)
 
 A lightweight, browser-native Chrome (Manifest V3) extension for inspecting
 and intercepting your own browser's HTTP traffic, inspired by the day-to-day
@@ -112,11 +112,11 @@ calls — so text uses your platform's UI font. The panes in Intercept,
 Repeater, and Findings are resizable: drag the handle between them, or focus
 it and use the arrow keys.
 
-## What's new in 0.4.5
+## What's new in 0.4.6
 
-- **Access Control verdicts are more accurate.** A replay is only *enforced* when it was refused (401/403) or sent to a real sign-in page (`/login`, `/wp-login.php`, an OAuth or SAML sign-in), never because a URL merely contains a word like "auth". A replay that got the original user's page is always flagged *bypassed?*. If your own session has expired, rows read *error* instead of a wall of false bypasses: log in again and rerun.
+- **Access Control tells real sign-in pages from look-alikes.** Clear sign-in URLs (`/login`, `/wp-login.php`, an off-site OAuth or SAML sign-in) count on their own, including email-first and JavaScript-rendered sign-in pages. Ambiguous ones such as `/auth/...` only count when the page looks like a sign-in page, so an app whose real pages live there doesn't hide a bypass. An expired session still reads *error* rather than a wall of false bypasses, also for HEAD requests.
 
-Older versions: see [CHANGELOG.md](CHANGELOG.md) (0.4.4: Intercept no longer loses edits or paused requests, invalid static rules no longer freeze Match & Replace and Scope, host-only cookies edit correctly, Access Control verdicts).
+Older versions: see [CHANGELOG.md](CHANGELOG.md) (0.4.5: Access Control no longer calls a replay enforced because a URL merely contains a word like "auth").
 
 ## Screenshots
 

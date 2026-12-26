@@ -8,6 +8,8 @@ a release bumps all four together.
 
 ## Unreleased
 
+## 0.4.6 — 2026-12-26
+
 ### Fixed
 - Access Control: a URL that only looks like a login page no longer decides a
   verdict on its own. Clear sign-in URLs (`/login`, `/users/sign_in`, an
