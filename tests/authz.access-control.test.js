@@ -129,3 +129,15 @@ test("judgeReplay: a replay that got the original user's page is a bypass even i
   const followed = { statusCode: 200, headers: [], body: page, redirected: true, finalUrl: "https://shop.test/login/welcome-back" };
   assert.equal(judge(res(200, page), followed), "bypassed");
 });
+
+test("judgeReplay: a sign-in-style host name only counts when the redirect leaves the request's host", () => {
+  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: "<h1>Dashboard</h1>", redirected: true, finalUrl });
+  const requestUrl = "https://accounts.example.com/profile/7";
+  // The app under test lives on accounts.example.com: a same-host redirect to a non-login path is just different.
+  assert.equal(judge(res(200, page), followed("https://accounts.example.com/dashboard"), requestUrl), "different");
+  assert.equal(judge(res(200, page), followed("https://accounts.example.com/login"), requestUrl), "enforced");
+  // Leaving for a separate sign-in host still counts.
+  assert.equal(judge(res(200, page), followed("https://login.idp.test/start"), "https://shop.test/account"), "enforced");
+  // A relative Location resolves against the request's own host.
+  assert.equal(judge(res(200, page), res(302, "", [{ name: "Location", value: "/dashboard" }]), requestUrl), "different");
+});

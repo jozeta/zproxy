@@ -68,7 +68,9 @@ export function selectCandidates(history, { includeUnsafe = false, urlContains =
  * Decides what one replay says about authorization, comparing the response
  * the ORIGINAL user got (`original`) with what another identity got for the
  * same request (`replay`). Both are {statusCode, headers, body} — or null if
- * that send failed outright (network error).
+ * that send failed outright (network error). `requestUrl` is the replayed
+ * request's URL: relative Locations resolve against it, and it tells a
+ * redirect to a separate sign-in host from one within the app itself.
  *
  * Returns one of:
  *   "enforced"  — the identity was clearly refused
@@ -88,11 +90,11 @@ export function selectCandidates(history, { includeUnsafe = false, urlContains =
  * not make, so a URL that only looks like a login page never outranks
  * evidence that the identity got in.
  */
-export function judgeReplay(original, replay) {
+export function judgeReplay(original, replay, requestUrl) {
   if (!original || !replay) return "error";
   if (replay.statusCode === 401 || replay.statusCode === 403) return "enforced";
   if (is2xx(original.statusCode) && replay.statusCode === original.statusCode && bodiesMatch(original.body, replay.body)) return "bypassed";
-  if (redirectsToLogin(replay)) return "enforced";
+  if (redirectsToLogin(replay, requestUrl)) return "enforced";
   return "different";
 }
 
@@ -107,29 +109,43 @@ export const BODY_MATCH_THRESHOLD = 0.9;
 // table fast; a different resource differs well before this).
 const MAX_COMPARED_CHARS = 200_000;
 
-/** True when `url` (absolute, or relative like a Location header) is a sign-in page. */
-export function isLoginUrl(url) {
+/**
+ * True when `url` (absolute, or relative like a Location header, resolved
+ * against `requestUrl`) is a sign-in page. A sign-in-style host name
+ * (login., accounts., …) only counts when the redirect leaves the request's
+ * own host: an app that itself lives on accounts.example.com redirecting to
+ * /dashboard isn't sending anyone to log in.
+ */
+export function isLoginUrl(url, requestUrl) {
+  let base = null;
+  try {
+    base = requestUrl ? new URL(requestUrl) : null;
+  } catch {
+    base = null;
+  }
   let u;
   try {
-    u = new URL(url, "https://relative.invalid/");
+    u = new URL(url, base ?? "https://relative.invalid/");
   } catch {
     return false;
   }
-  return LOGIN_HOST_LABEL.has(u.hostname.split(".")[0].toLowerCase()) || LOGIN_SEGMENT.test(u.pathname);
+  if (LOGIN_SEGMENT.test(u.pathname)) return true;
+  const leavesHost = !base || u.hostname !== base.hostname;
+  return leavesHost && u.hostname !== "relative.invalid" && LOGIN_HOST_LABEL.has(u.hostname.split(".")[0].toLowerCase());
 }
 
 function is2xx(status) {
   return status >= 200 && status < 300;
 }
 
-function redirectsToLogin(response) {
+function redirectsToLogin(response, requestUrl) {
   // Replays go through fetch(), which follows redirects: a bounce to the
   // login page arrives as that page's 200, with only redirected/finalUrl
   // (http-send.js) saying where it ended up.
-  if (response.redirected && isLoginUrl(response.finalUrl)) return true;
+  if (response.redirected && isLoginUrl(response.finalUrl, requestUrl)) return true;
   if (response.statusCode >= 300 && response.statusCode < 400) {
     const location = (response.headers || []).find((h) => h.name.toLowerCase() === "location")?.value || "";
-    return location !== "" && isLoginUrl(location);
+    return location !== "" && isLoginUrl(location, requestUrl);
   }
   return false;
 }

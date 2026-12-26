@@ -182,7 +182,7 @@ export function renderAccessControl(container, ctx) {
       return td;
     }
     td.appendChild(el("span", "zp-mono-small", replay.ok ? `${replay.response.statusCode} · ${replay.response.body.length}b ` : "failed "));
-    const verdict = judgeReplay(row.original.ok ? row.original.response : null, replay.ok ? replay.response : null);
+    const verdict = judgeReplay(row.original.ok ? row.original.response : null, replay.ok ? replay.response : null, row.request.url);
     const badge = VERDICT_BADGES[verdict];
     if (badge) td.appendChild(el("span", badge[0], badge[1]));
     td.style.cursor = "pointer";

@@ -13,7 +13,7 @@ a release bumps all four together.
   containing a login word (`/authors/42`, `/docs/authentication`,
   `?ref=login`) was marked enforced, which could hide a real bypass. Only
   whole path segments (`/login`, `/users/sign_in`) or a sign-in host
-  (`login.…`, `accounts.…`) count now, and a replay that got the original
+  (`login.…`, `accounts.…`, when the redirect leaves the app's own host) count now, and a replay that got the original
   user's page is always flagged bypassed? first.
 
 ## 0.4.4 — 2026-12-26
