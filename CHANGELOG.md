@@ -10,9 +10,13 @@ a release bumps all four together.
 
 ### Fixed
 - Access Control: a URL that only looks like a login page no longer decides a
-  verdict on its own. A followed redirect counts as a sign-in page only when
-  the page has a password field or a SAML sign-in form, so a real bypass on an
-  app whose pages live under `/auth/...` isn't hidden as error or enforced.
+  verdict on its own. Clear sign-in URLs (`/login`, `/users/sign_in`, an
+  off-site OAuth or SAML sign-in) still count by themselves, including
+  email-first and JavaScript-rendered sign-in pages. Ambiguous ones
+  (`/auth/...`, `/sso`) count only when the page looks like a sign-in page,
+  so a real bypass on an app whose pages live under `/auth/...` isn't hidden
+  as error or enforced. HEAD requests, which have no body, are judged by URL
+  and by where they ended up.
   A `-`/`_` prefix now only counts for log-in/sign-in words
   (`/wp-login.php`), not for auth/SSO/SAML (`/docs/token-auth`).
 

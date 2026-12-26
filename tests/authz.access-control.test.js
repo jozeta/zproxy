@@ -179,3 +179,20 @@ test("judgeReplay: a - or _ prefix only counts for log-in / sign-in words", () =
   assert.equal(judge(res(200, page), followed("https://site.test/my-sso"), "https://site.test/x"), "different");
   assert.equal(judge(res(200, page), followed("https://site.test/wp-login.php"), "https://site.test/x"), "enforced");
 });
+
+test("judgeReplay: an expired session landing on an identifier-first sign-in (email first) is still an error", () => {
+  const emailFirst = { statusCode: 200, headers: [], body: '<form><input type="email" name="identifier" autocomplete="username"><button>Next</button></form>', redirected: true, finalUrl: "https://login.idp.test/authorize?client_id=app&response_type=code" };
+  assert.equal(judge(emailFirst, { ...emailFirst }, "https://app.test/account"), "error");
+});
+
+test("judgeReplay: a JavaScript-rendered /login route with no form in the HTML still counts", () => {
+  const spaLogin = { statusCode: 200, headers: [], body: '<div id="root"></div><script src="/app.js"></script>', redirected: true, finalUrl: "https://app.test/login" };
+  assert.equal(judge(spaLogin, { ...spaLogin }, "https://app.test/account"), "error");
+  assert.equal(judge(res(200, page), spaLogin, "https://app.test/account"), "enforced");
+});
+
+test("judgeReplay: HEAD requests (no body) fall back to the URL check", () => {
+  const head = (finalUrl) => ({ statusCode: 200, headers: [], body: "", redirected: true, finalUrl });
+  assert.equal(judge(head("https://app.test/login"), head("https://app.test/login"), "https://app.test/account"), "error");
+  assert.equal(judge(res(200, ""), head("https://app.test/auth/start"), "https://app.test/account"), "enforced");
+});

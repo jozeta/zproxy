@@ -99,7 +99,7 @@ export function judgeReplay(original, replay, requestUrl) {
   // "match" the same login page, so nothing can be concluded.
   if (redirectsToLogin(original, requestUrl)) return "error";
   if (replay.statusCode === 401 || replay.statusCode === 403) return "enforced";
-  if (is2xx(original.statusCode) && replay.statusCode === original.statusCode && bodiesMatch(original.body, replay.body)) return "bypassed";
+  if (is2xx(original.statusCode) && replay.statusCode === original.statusCode && sameOutcome(original, replay)) return "bypassed";
   if (redirectsToLogin(replay, requestUrl)) return "enforced";
   return "different";
 }
@@ -110,14 +110,20 @@ function replayRefusedOrDifferent(replay, requestUrl) {
   return replay.statusCode === 401 || replay.statusCode === 403 || redirectsToLogin(replay, requestUrl) ? "enforced" : "different";
 }
 
-// A login page's path: a log-in/sign-in word as a path segment, which may
-// carry a prefix joined by - or _ (/login, /users/sign_in, /wp-login.php,
-// /admin-login), or an auth/SSO/SAML endpoint as a WHOLE segment only
-// (/auth/..., /sso, /saml2/idp/SSOService.php) — never a bare substring
-// (/authors, /docs/authentication, /docs/token-auth) or the query.
-const LOGIN_SEGMENT = /(?:(?:^|[/_-])(?:log[-_]?in|sign[-_]?in)|(?:^|\/)(?:auth|authorize|sso|ssoservice|cas|saml2?|session\/new))(?=[/.;]|$)/i;
-// What a sign-in page contains: a password field, or a SAML auto-post form.
-const SIGN_IN_BODY = /<input\b[^>]*\btype\s*=\s*["']?password\b|\bname\s*=\s*["']?SAML(?:Request|Response)\b/i;
+// Login-page paths come in two strengths. STRONG — the URL alone says
+// "sign in": a log-in/sign-in word as a path segment, which may carry a
+// prefix joined by - or _ (/login, /users/sign_in, /wp-login.php,
+// /admin-login). WEAK — auth/SSO/SAML endpoints as WHOLE segments
+// (/auth/..., /sso, /saml2/idp/SSOService.php), where an app's real pages
+// can live too, so the page must also look like a sign-in page. Never a
+// bare substring (/authors, /docs/authentication, /docs/token-auth) or the
+// query.
+const STRONG_SEGMENT = /(?:(?:^|[/_-])(?:log[-_]?in|sign[-_]?in)|(?:^|\/)session\/new)(?=[/.;]|$)/i;
+const WEAK_SEGMENT = /(?:^|\/)(?:auth|authorize|sso|ssoservice|cas|saml2?)(?=[/.;]|$)/i;
+// What a sign-in page contains: a password field, an identifier-first
+// field (email/username first, password on the next step), or a SAML
+// auto-post form.
+const SIGN_IN_BODY = /<input\b[^>]*\btype\s*=\s*["']?password\b|\bautocomplete\s*=\s*["']?(?:username|current-password|webauthn)\b|\bname\s*=\s*["']?(?:loginfmt|SAML(?:Request|Response))\b/i;
 // A dedicated sign-in host (login.microsoftonline.com, accounts.google.com)
 // counts only when the URL is also a sign-in flow (OAuth/SAML parameters):
 // such hosts can serve real content too.
@@ -130,14 +136,15 @@ export const BODY_MATCH_THRESHOLD = 0.9;
 const MAX_COMPARED_CHARS = 200_000;
 
 /**
- * True when `url` (absolute, or relative like a Location header, resolved
- * against `requestUrl`) is a sign-in page. A sign-in-style host name
- * (login., accounts., …) only counts when the redirect leaves the request's
- * own host AND carries a sign-in flow (OAuth/SAML parameters): an app on
- * accounts.example.com redirecting to /dashboard, or such a host serving
- * real content, isn't sending anyone to log in.
+ * How strongly `url` (absolute, or relative like a Location header,
+ * resolved against `requestUrl`) says "sign-in page": "strong", "weak"
+ * (see STRONG_SEGMENT / WEAK_SEGMENT) or null. A sign-in-style host name
+ * (login., accounts., …) is strong only when the redirect leaves the
+ * request's own host AND carries a sign-in flow (OAuth/SAML parameters):
+ * an app on accounts.example.com redirecting to /dashboard, or such a host
+ * serving real content, isn't sending anyone to log in.
  */
-export function isLoginUrl(url, requestUrl) {
+export function loginUrlStrength(url, requestUrl) {
   let base = null;
   try {
     base = requestUrl ? new URL(requestUrl) : null;
@@ -148,13 +155,31 @@ export function isLoginUrl(url, requestUrl) {
   try {
     u = new URL(url, base ?? "https://relative.invalid/");
   } catch {
-    return false;
+    return null;
   }
-  if (LOGIN_SEGMENT.test(u.pathname)) return true;
+  if (STRONG_SEGMENT.test(u.pathname)) return "strong";
   const leavesHost = !base || u.hostname !== base.hostname;
-  if (!leavesHost || u.hostname === "relative.invalid" || !LOGIN_HOST_LABEL.has(u.hostname.split(".")[0].toLowerCase())) return false;
-  const params = [...u.searchParams.keys()].map((k) => k.toLowerCase());
-  return SIGN_IN_FLOW_PARAMS.some((p) => params.includes(p));
+  if (leavesHost && u.hostname !== "relative.invalid" && LOGIN_HOST_LABEL.has(u.hostname.split(".")[0].toLowerCase())) {
+    const params = [...u.searchParams.keys()].map((k) => k.toLowerCase());
+    if (SIGN_IN_FLOW_PARAMS.some((p) => params.includes(p))) return "strong";
+  }
+  return WEAK_SEGMENT.test(u.pathname) ? "weak" : null;
+}
+
+/** True when `url` could be a sign-in page (strong or weak — see loginUrlStrength). */
+export function isLoginUrl(url, requestUrl) {
+  return loginUrlStrength(url, requestUrl) !== null;
+}
+
+/**
+ * Same outcome as the original user: matching bodies — except that two
+ * empty bodies (HEAD, 204) are no evidence, so then the replay must also
+ * have ended where the original did, not been redirected somewhere else.
+ */
+function sameOutcome(original, replay) {
+  if (!bodiesMatch(original.body, replay.body)) return false;
+  if ((original.body ?? "") !== "" || (replay.body ?? "") !== "") return true;
+  return Boolean(original.redirected) === Boolean(replay.redirected) && (original.finalUrl || "") === (replay.finalUrl || "");
 }
 
 function is2xx(status) {
@@ -164,12 +189,18 @@ function is2xx(status) {
 function redirectsToLogin(response, requestUrl) {
   // Replays go through fetch(), which follows redirects: a bounce to the
   // login page arrives as that page's 200, with only redirected/finalUrl
-  // (http-send.js) saying where it ended up. The URL alone isn't enough —
-  // an app's real pages can live under /auth/... — so the page must also
-  // BE a sign-in page; otherwise the verdict falls through to bypassed? or
-  // check rather than hiding a bypass behind a URL that only looks like one.
+  // (http-send.js) saying where it ended up. A strong login URL decides on
+  // its own (identifier-first and JavaScript-rendered sign-in pages have no
+  // password field to find); a weak one — an app's real pages can live
+  // under /auth/... — needs the page to look like a sign-in page too, so a
+  // bypass isn't hidden behind a URL that only looks like one.
   if (response.redirected) {
-    return isLoginUrl(response.finalUrl, requestUrl) && SIGN_IN_BODY.test(String(response.body ?? "").slice(0, MAX_COMPARED_CHARS));
+    const strength = loginUrlStrength(response.finalUrl, requestUrl);
+    if (strength === "strong") return true;
+    if (strength !== "weak") return false;
+    const body = String(response.body ?? "");
+    // An empty body (HEAD, 204) has nothing to check: the URL decides.
+    return body === "" || SIGN_IN_BODY.test(body.slice(0, MAX_COMPARED_CHARS));
   }
   if (response.statusCode >= 300 && response.statusCode < 400) {
     const location = (response.headers || []).find((h) => h.name.toLowerCase() === "location")?.value || "";
