@@ -1,5 +1,6 @@
 import { infoIcon } from "../../components/tooltip.js";
 import { domainScopePattern, addPatternToScope } from "../../../background/scope.js";
+import { showDnrStatus } from "../../components/dnr-status.js";
 
 // Scope gates every passive capture and every debugger interception —
 // fail-closed by design (src/background/scope.js): disabled or empty means
@@ -177,12 +178,26 @@ export function renderScope(container, ctx) {
     siteStatus.textContent = `Added ${sitePattern} — the site and all its subdomains are now in Scope.`;
   });
 
+  // Save failures and static rules Chrome can't apply (see dnr-status.js).
+  const dnrNotice = el("div", "zp-warning");
+  dnrNotice.style.whiteSpace = "pre-line";
+  dnrNotice.hidden = true;
+  container.appendChild(dnrNotice);
+
   const listsHost = el("div");
   container.appendChild(listsHost);
 
   async function save() {
-    await ctx.api("scope:save", { scope });
+    try {
+      await ctx.api("scope:save", { scope });
+    } catch (err) {
+      dnrNotice.hidden = false;
+      dnrNotice.textContent = `⚠ Couldn't save Scope: ${err.message}`;
+      return;
+    }
     refreshSiteButton();
+    // Scope gates every static rule, so a sync problem matters here too.
+    await showDnrStatus(ctx, dnrNotice);
   }
 
   function renderLists() {

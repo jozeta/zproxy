@@ -1,0 +1,9 @@
+# Reviewed gitleaks findings in history (see .gitleaks.toml). All are deliberately
+# fake test values in commits made before the lines carried a secret-scan:allow
+# marker; history can't change, so they're listed here by fingerprint.
+# The fake AWS key (the alphabet after AKIA) in the passive-checks tests:
+360b821cd14e84b033a1bc211df33b77e904c2dd:tests/parsers.passive-checks.test.js:aws-access-token:99
+360b821cd14e84b033a1bc211df33b77e904c2dd:tests/parsers.passive-checks.test.js:aws-access-token:104
+360b821cd14e84b033a1bc211df33b77e904c2dd:tests/parsers.passive-checks.test.js:aws-access-token:123
+# "curl -u bob:pw" in the cURL import test:
+3725ecbf1ee7f9f7753c17aed948cf7f30e84228:tests/parsers.curl.test.js:curl-auth-user:40

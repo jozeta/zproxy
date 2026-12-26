@@ -108,23 +108,121 @@ export function toDnrRule(rule, index, scopeDomains) {
   return null;
 }
 
+// HTTP header field names are RFC 9110 "tokens".
+const HEADER_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/**
+ * Why DNR would reject `dnrRule`, or null if it looks valid. Catches the
+ * common cases up front so one rule typed mid-edit (rules save as you type)
+ * is skipped with a clear message instead of failing the whole update.
+ * Chrome is the final word: regexes are also checked with
+ * isRegexSupported() at sync time, and anything Chrome still rejects is
+ * isolated by syncDnrRulesNow().
+ */
+export function dnrRuleProblem(dnrRule) {
+  const { regexFilter } = dnrRule.condition || {};
+  if (regexFilter !== undefined) {
+    // RE2 (what DNR uses) has no lookaround or backreferences.
+    if (/\(\?<?[=!]/.test(regexFilter)) return "URL filter uses a lookahead or lookbehind, which Chrome's rule engine doesn't support";
+    if (/\\[1-9]/.test(regexFilter)) return "URL filter uses a backreference, which Chrome's rule engine doesn't support";
+    try {
+      new RegExp(regexFilter);
+    } catch (err) {
+      return `URL filter isn't a valid regular expression: ${err.message}`;
+    }
+  }
+  const headers = [...(dnrRule.action?.requestHeaders || []), ...(dnrRule.action?.responseHeaders || [])];
+  for (const h of headers) {
+    if (!HEADER_TOKEN.test(h.header || "")) return `"${h.header}" isn't a valid header name (letters, digits and !#$%&'*+-.^_\`|~ only, no spaces)`;
+    if (/[\r\n]/.test(h.value || "")) return "Header value contains a line break";
+  }
+  if (dnrRule.action?.type === "redirect") {
+    try {
+      new URL(dnrRule.action.redirect.url);
+    } catch {
+      return `Redirect target "${dnrRule.action.redirect.url}" isn't a full URL (e.g. https://example.com/path)`;
+    }
+  }
+  return null;
+}
+
+// Last sync's outcome, for the Match & Replace and Scope views.
+let lastStatus = { error: null, skipped: [] };
+
+/** {error, skipped: [{index, name, problem}]} from the most recent sync. */
+export function getDnrSyncStatus() {
+  return lastStatus;
+}
+
 // Serialized: each sync removes every existing id and re-adds the same
 // RULE_ID_BASE+index ids, so two overlapping syncs (a rules save racing a
 // scope save) could interleave into a duplicate-id rejection.
 let syncChain = Promise.resolve();
 
 export function syncDnrRules() {
-  const run = syncChain.then(syncDnrRulesNow);
+  const run = syncChain.then(syncDnrRulesNow).then(
+    (result) => {
+      lastStatus = { error: null, skipped: result.skipped };
+      return result;
+    },
+    (err) => {
+      lastStatus = { error: err.message, skipped: [] };
+      throw err;
+    }
+  );
   syncChain = run.catch(() => {});
   return run;
 }
 
+async function regexProblem(regexFilter) {
+  const check = chrome.declarativeNetRequest.isRegexSupported;
+  if (regexFilter === undefined || typeof check !== "function") return null;
+  const { isSupported, reason } = await check({ regex: regexFilter });
+  return isSupported ? null : `URL filter isn't supported by Chrome's rule engine (${reason})`;
+}
+
+/**
+ * Replaces every dynamic rule with the current static rules. Invalid rules
+ * are skipped, never allowed to block the rest: updateDynamicRules() is
+ * atomic, so one rule Chrome rejects would otherwise leave the OLD set live —
+ * a host just removed from Scope would keep getting its static headers.
+ */
 async function syncDnrRulesNow() {
   const [rules, scope] = await Promise.all([getRules(), getScope()]);
   const scopeDomains = scopeToDnrDomains(scope);
-  const addRules = rules.map((rule, index) => toDnrRule(rule, index, scopeDomains)).filter(Boolean);
+  const skipped = [];
+  const addRules = [];
+  const sourceOf = new Map();
+  for (const [index, rule] of rules.entries()) {
+    const dnrRule = toDnrRule(rule, index, scopeDomains);
+    if (!dnrRule) continue;
+    const problem = dnrRuleProblem(dnrRule) ?? (await regexProblem(dnrRule.condition.regexFilter));
+    if (problem) {
+      skipped.push({ index, name: rule.name || `Rule ${index + 1}`, problem });
+      continue;
+    }
+    addRules.push(dnrRule);
+    sourceOf.set(dnrRule.id, { index, name: rule.name || `Rule ${index + 1}` });
+  }
   const existing = await chrome.declarativeNetRequest.getDynamicRules();
   const removeRuleIds = existing.map((r) => r.id);
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
-  return addRules;
+  try {
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
+  } catch {
+    // Something slipped past the checks. Clear everything first (fail
+    // closed), then add rules one at a time so only the bad one is lost.
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules: [] });
+    const added = [];
+    for (const dnrRule of addRules) {
+      try {
+        await chrome.declarativeNetRequest.updateDynamicRules({ addRules: [dnrRule] });
+        added.push(dnrRule);
+      } catch (err) {
+        skipped.push({ ...sourceOf.get(dnrRule.id), problem: `Chrome rejected it: ${err.message}` });
+      }
+    }
+    skipped.sort((a, b) => a.index - b.index);
+    return { added, skipped };
+  }
+  return { added: addRules, skipped };
 }

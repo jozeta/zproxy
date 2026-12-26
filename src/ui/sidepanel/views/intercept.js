@@ -562,7 +562,12 @@ export function renderIntercept(container, ctx) {
     attached = status.attached;
     notAttachedNotice.hidden = attached;
     split.hidden = !attached;
-    actions.hidden = true;
+    // Not a blanket `true`: a refresh fires on every pause in the tab (constant
+    // during a page load), and nothing below re-shows the bar for an item
+    // that stays selected — Forward/Drop would vanish mid-edit, and the only
+    // way back (re-selecting the card) redraws it and loses the edit. A
+    // selection that has gone is cleared by deselect() below.
+    actions.hidden = !attached || !selected();
 
     const stats = status.stats || { seen: 0, outOfScope: 0 };
     const allOutOfScope = attached && stats.seen > 0 && stats.outOfScope === stats.seen;

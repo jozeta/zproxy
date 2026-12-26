@@ -1,6 +1,7 @@
 import { infoIcon } from "../../components/tooltip.js";
 import { cookieMatchesScope } from "../../../background/scope.js";
 import { scopeIsDefined } from "../../../background/findings-monitor.js";
+import { buildCookieDetails } from "../../../utils/cookie-details.js";
 
 // Full cookie CRUD via chrome.cookies. Reading/writing a cookie for a given
 // domain requires host permission for that domain (see docs/CAPABILITIES.md)
@@ -161,23 +162,20 @@ export function renderCookies(container, ctx) {
         window.alert("Domain and Name are required.");
         return;
       }
-      const details = {
-        url: `${secure ? "https" : "http"}://${domain.replace(/^\./, "")}${path}`,
-        name: nameInput.value.trim(),
-        value: valueInput.value,
+      const details = buildCookieDetails({
         domain,
+        name: nameInput.value,
+        value: valueInput.value,
         path,
         secure,
         httpOnly: httpOnlyCheck.checked,
         sameSite: sameSiteSelect.value,
-      };
-      const expiresText = expiresInput.value.trim();
-      if (expiresText) {
-        const ms = Date.parse(expiresText);
-        if (!Number.isNaN(ms)) details.expirationDate = ms / 1000;
-      }
+        expires: expiresInput.value,
+      });
       try {
-        if (existing && (existing.name !== details.name || existing.domain !== details.domain || existing.path !== details.path)) {
+        // Same cookie identity as the form shows it (domain as typed, with or
+        // without the leading dot); anything else replaces the original.
+        if (existing && (existing.name !== details.name || existing.domain !== domain || existing.path !== details.path)) {
           await ctx.api("cookies:remove", { url: cookieUrl(existing), name: existing.name });
         }
         await ctx.api("cookies:set", details);

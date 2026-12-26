@@ -10,6 +10,7 @@ import { infoIcon } from "../../components/tooltip.js";
 import { coalesced } from "../../components/history-feed.js";
 import { testRule } from "../../../interception/match-replace.js";
 import { MATCH_REPLACE_PRESETS } from "../../../interception/match-replace-presets.js";
+import { showDnrStatus } from "../../components/dnr-status.js";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -126,6 +127,14 @@ export function renderMatchReplace(container, ctx) {
   toolbar2.appendChild(filterInput);
   container.appendChild(toolbar2);
 
+  // Static rules Chrome can't apply (bad regex, header name, redirect URL)
+  // are skipped by the service worker rather than blocking the rest; this
+  // says which ones and why. Hidden while there's nothing to report.
+  const dnrNotice = el("div", "zp-warning");
+  dnrNotice.style.whiteSpace = "pre-line";
+  dnrNotice.hidden = true;
+  container.appendChild(dnrNotice);
+
   const list = el("div");
   container.appendChild(list);
 
@@ -134,7 +143,14 @@ export function renderMatchReplace(container, ctx) {
   const withoutTransient = (list) => list.map(({ _sample, ...rule }) => rule);
 
   async function persist() {
-    await ctx.api("rules:save", { rules: withoutTransient(rules) });
+    try {
+      await ctx.api("rules:save", { rules: withoutTransient(rules) });
+    } catch (err) {
+      dnrNotice.hidden = false;
+      dnrNotice.textContent = `⚠ Couldn't save the rules: ${err.message}`;
+      throw err;
+    }
+    await showDnrStatus(ctx, dnrNotice);
   }
   // Text fields save as you type — debounced, since every save also rebuilds
   // the declarativeNetRequest rule set in the service worker.

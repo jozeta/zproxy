@@ -37,7 +37,7 @@ test("parseCurl infers the method, honours -X, and adds a form Content-Type for 
 });
 
 test("parseCurl maps -u to Basic auth and skips flags that take a value it doesn't need", () => {
-  const r = parseCurl("curl -u bob:pw -o out.html --max-time 5 https://a.test/");
+  const r = parseCurl("curl -u bob:pw -o out.html --max-time 5 https://a.test/"); // fake credentials; secret-scan:allow
   assert.equal(r.url, "https://a.test/");
   assert.deepEqual(r.headers, [{ name: "Authorization", value: `Basic ${btoa("bob:pw")}` }]);
 });

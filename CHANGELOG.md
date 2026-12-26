@@ -8,6 +8,45 @@ a release bumps all four together.
 
 ## Unreleased
 
+### Fixed
+- Intercept: the Forward/Drop bar disappeared while you edited a paused item
+  whenever anything else paused in the tab (constantly, during a page load),
+  and getting it back meant re-selecting the item, which threw the edit away.
+- Intercept: if Chrome rejected a Forward or Drop (for example a cleared
+  status code, or a header name with a space), the item vanished from the list
+  while Chrome kept the request paused, with nothing able to release it. Items
+  now stay listed until Chrome accepts the action. A Match & Replace rewrite
+  Chrome rejects now sends the request or response on unmodified, with a
+  message saying why, instead of leaving it paused.
+- Intercept: editing only a header of a request whose body Chrome didn't hand
+  over (large or file uploads) sent it with an empty body.
+- Intercept: with the response stage on, every response was downloaded and
+  decoded even when nothing would pause it and no rule applied, which could
+  hold a streaming response (EventSource) forever. The body is now read only
+  when it's needed.
+- History: requests changed by Match & Replace rules weren't marked as edited
+  after a plain Forward, and an edit after a URL rule didn't match its History
+  entry.
+- Match & Replace and Scope: one static rule Chrome can't apply (a regex with
+  a lookahead, a header name with a space, a redirect that isn't a full URL)
+  made every later rule update fail silently, so disabled rules stayed active
+  and a host removed from Scope kept getting static headers. Invalid rules are
+  now skipped and named in both views; the rest always sync, and a failed
+  update clears the old rules rather than leaving them live.
+- Cookies: editing a host-only cookie created a second, domain-wide copy
+  instead of changing it. "example.com" now stays host-only, as the form says;
+  ".example.com" makes a domain cookie.
+- Access Control: replays never got a verdict. Each cell is now marked
+  enforced (401/403 or a redirect to a login page), bypassed? (same status and
+  the same or near-identical body as the original user), check, or error.
+
+### Security
+- Dev dependency `cross-spawn` updated to 7.1.2 (critical advisory; it comes
+  in only through ESLint and isn't part of the extension).
+- Deliberately fake keys in the tests are marked `secret-scan:allow`, and
+  `.gitleaksignore` lists the same fake values in older commits, so the
+  Security workflow's secret scan passes.
+
 ## 0.4.3 — 2026-12-15
 
 ### Fixed

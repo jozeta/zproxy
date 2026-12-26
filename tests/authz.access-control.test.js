@@ -62,3 +62,46 @@ test("selectCandidates narrows by a case-insensitive URL substring", () => {
   const history = [entry("GET", "https://app.test/API/admin"), entry("GET", "https://app.test/public")];
   assert.equal(selectCandidates(history, { urlContains: " /api/ " }).length, 1);
 });
+
+// --- judgeReplay ---
+import { judgeReplay as judge } from "../src/authz/access-control.js";
+
+const res = (statusCode, body = "", headers = []) => ({ statusCode, headers, body });
+const page = "<h1>Invoice 1042</h1><p>Customer: Jane Doe</p><p>Total: 99.00 EUR</p><p>Address: 1 Main Street</p>".repeat(5);
+
+test("judgeReplay: a failed send on either side is an error", () => {
+  assert.equal(judge(null, res(200)), "error");
+  assert.equal(judge(res(200), null), "error");
+});
+
+test("judgeReplay: 401, 403 and a redirect to a login page are enforced", () => {
+  assert.equal(judge(res(200, page), res(401)), "enforced");
+  assert.equal(judge(res(200, page), res(403, "Forbidden")), "enforced");
+  assert.equal(judge(res(200, page), res(302, "", [{ name: "Location", value: "/login?next=/invoice/1042" }])), "enforced");
+  assert.equal(judge(res(200, page), res(303, "", [{ name: "location", value: "https://sso.example.com/auth" }])), "enforced");
+});
+
+test("judgeReplay: the same status and body as the original user is a likely bypass", () => {
+  assert.equal(judge(res(200, page), res(200, page)), "bypassed");
+});
+
+test("judgeReplay: near-identical bodies (a rotating token or timestamp) still count as bypassed", () => {
+  const withToken = (t) => page + `<input type=hidden name=csrf value="${t}"><footer>Generated ${t}</footer>`;
+  assert.equal(judge(res(200, withToken("a1b2c3")), res(200, withToken("z9y8x7"))), "bypassed");
+});
+
+test("judgeReplay: a 200 with other content, a 404, a 5xx or another redirect needs a human look", () => {
+  assert.equal(judge(res(200, page), res(200, "<h1>Welcome, guest</h1><p>Please choose a product.</p>")), "different");
+  assert.equal(judge(res(200, page), res(404, "Not found")), "different");
+  assert.equal(judge(res(200, page), res(500, "Server error")), "different");
+  assert.equal(judge(res(200, page), res(302, "", [{ name: "Location", value: "/home" }])), "different");
+});
+
+test("judgeReplay: when the original user wasn't let in either, nothing can be a bypass", () => {
+  assert.equal(judge(res(403, "Forbidden"), res(403, "Forbidden")), "enforced");
+  assert.equal(judge(res(404, "Not found"), res(404, "Not found")), "different");
+});
+
+test("judgeReplay: two empty 204 responses are a bypass (same outcome as the original user)", () => {
+  assert.equal(judge(res(204), res(204)), "bypassed");
+});

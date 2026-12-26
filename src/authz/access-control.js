@@ -76,9 +76,52 @@ export function selectCandidates(history, { includeUnsafe = false, urlContains =
  *   "different" — neither: a human needs to look (e.g. a 200 with other content)
  *   "error"     — a send failed, so nothing can be concluded
  *
- * TODO(you): implement — see the request in the chat for the trade-offs.
+ * Refused means 401/403, or a redirect to a login/SSO page. Only a 2xx
+ * original can be bypassed (if the original user wasn't let in either,
+ * there's nothing to compare). "The same" tolerates small differences —
+ * a rotating CSRF token or a timestamp would otherwise hide a real bypass —
+ * by comparing the bodies' word sets (see bodiesMatch).
  */
-// eslint-disable-next-line no-unused-vars -- stub until the TODO above is implemented
 export function judgeReplay(original, replay) {
-  return null;
+  if (!original || !replay) return "error";
+  if (isRefused(replay)) return "enforced";
+  if (!is2xx(original.statusCode)) return "different";
+  if (replay.statusCode === original.statusCode && bodiesMatch(original.body, replay.body)) return "bypassed";
+  return "different";
+}
+
+const LOGIN_LOCATION = /log-?in|sign-?in|auth|sso|session\/new/i;
+// Word overlap at or above this counts as "the same page".
+export const BODY_MATCH_THRESHOLD = 0.9;
+// Large bodies are compared on their first part only (keeps a big replay
+// table fast; a different resource differs well before this).
+const MAX_COMPARED_CHARS = 200_000;
+
+function is2xx(status) {
+  return status >= 200 && status < 300;
+}
+
+function isRefused(response) {
+  const status = response.statusCode;
+  if (status === 401 || status === 403) return true;
+  if (status >= 300 && status < 400) {
+    const location = (response.headers || []).find((h) => h.name.toLowerCase() === "location")?.value || "";
+    return LOGIN_LOCATION.test(location);
+  }
+  return false;
+}
+
+function words(body) {
+  return new Set(String(body ?? "").slice(0, MAX_COMPARED_CHARS).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+}
+
+/** True for identical bodies, or bodies whose word sets overlap by at least BODY_MATCH_THRESHOLD (Jaccard). */
+export function bodiesMatch(a, b) {
+  if ((a ?? "") === (b ?? "")) return true;
+  const wa = words(a);
+  const wb = words(b);
+  if (wa.size === 0 || wb.size === 0) return false;
+  let shared = 0;
+  for (const w of wa) if (wb.has(w)) shared++;
+  return shared / (wa.size + wb.size - shared) >= BODY_MATCH_THRESHOLD;
 }

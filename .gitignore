@@ -34,3 +34,28 @@ Thumbs.db
 *.key
 *.p12
 *.pfx
+
+# --- Rest of the standards baseline (tools/standards/templates/gitignore) ---
+# macOS
+.AppleDouble
+.LSOverride
+# Windows
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.lnk
+*.stackdump
+~$*
+# Editors (.vscode/ is covered above, keeping the shared extensions.json)
+*.swo
+*~
+# Claude Code and its tools
+.claude/worktrees/
+.worktrees/
+.superpowers/
+.playwright-mcp/
+PRODUCT_RESEARCH_AND_FEATURE_ROADMAP.md
+# Logs
+logs/

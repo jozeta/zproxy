@@ -106,12 +106,12 @@ test("a Server header with no version number is not flagged", () => {
 // ---------- Secret scanning ----------
 
 test("a high-confidence secret format (AWS access key) in the body is flagged high, with the value masked", () => {
-  const response = { headers: [], body: "config: AWS_KEY=AKIAABCDEFGHIJKLMNOP end" };
+  const response = { headers: [], body: "config: AWS_KEY=AKIAABCDEFGHIJKLMNOP end" }; // fake key (the alphabet); secret-scan:allow
   const findings = checkResponse({ url: "https://example.com/" }, response);
   const finding = findings.find((f) => f.id === "secret-aws-access-key");
   assert.ok(finding);
   assert.equal(finding.severity, "high");
-  assert.equal(finding.detail.includes("AKIAABCDEFGHIJKLMNOP"), false); // never show the full secret
+  assert.equal(finding.detail.includes("AKIAABCDEFGHIJKLMNOP"), false); // never show the full secret — fake key (the alphabet); secret-scan:allow
   assert.match(finding.detail, /AKIA…MNOP/);
 });
 
@@ -130,7 +130,7 @@ test("a generic 'secret = long value' assignment is flagged low, not high", () =
 });
 
 test("secret patterns are also checked against response headers, not just the body", () => {
-  const response = { headers: [{ name: "X-Debug-Token", value: "AKIAABCDEFGHIJKLMNOP" }], body: "" };
+  const response = { headers: [{ name: "X-Debug-Token", value: "AKIAABCDEFGHIJKLMNOP" }], body: "" }; // fake key (the alphabet); secret-scan:allow
   const findings = checkResponse({ url: "https://example.com/" }, response);
   assert.ok(findings.some((f) => f.id === "secret-aws-access-key"));
 });

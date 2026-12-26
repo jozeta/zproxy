@@ -79,13 +79,29 @@ export function responseActuallyChanged(original, edited) {
   );
 }
 
-export async function handlePaused(tabId, params, { applyRules, manualPauseEnabled, interceptRules, emit }) {
+/**
+ * `hasResponseRules`: whether any enabled content rule targets responses.
+ * Header-only rules still need the body, since Fetch.fulfillRequest replaces
+ * the whole response. When nothing will pause and no rule applies, the body
+ * is never downloaded: that would buffer and decode every response in the
+ * service worker for nothing, and an endless stream (EventSource, a
+ * streaming fetch) would never finish, holding the response forever.
+ */
+export async function handlePaused(tabId, params, { applyRules, manualPauseEnabled, interceptRules, emit, hasResponseRules = true }) {
+  // Intercept rules look only at the request, which response rules don't
+  // change — so whether to pause is known before the body is read.
+  const pauseRequest = { method: params.request.method, url: params.request.url, headers: Object.entries(params.request.headers || {}).map(([name, value]) => ({ name, value })), body: params.request.postData ?? null };
+  const shouldPause = manualPauseEnabled && shouldPauseForRules(pauseRequest, interceptRules);
+  if (!shouldPause && !(applyRules && hasResponseRules)) {
+    await forwardUnmodified(tabId, params.requestId);
+    return;
+  }
+
   const body = await fetchBody(tabId, params.requestId);
   const original = buildPendingItem(tabId, params, body);
   const item = applyRules ? applyRules(original) : original;
   const record = { item, original, rawBase64: body.rawBase64 };
 
-  const shouldPause = manualPauseEnabled && shouldPauseForRules(item.request, interceptRules);
   if (!shouldPause) {
     // Avoid a needless full fulfillRequest round-trip (re-encoding a
     // potentially large body) when the content-engine rules made no change.
@@ -101,7 +117,15 @@ export async function handlePaused(tabId, params, { applyRules, manualPauseEnabl
         original: original.response,
         edited: item.response,
       }).catch(() => {});
-      await fulfill(tabId, params.requestId, item.response, record);
+      try {
+        await fulfill(tabId, params.requestId, item.response, record);
+      } catch (err) {
+        // CDP rejected the rule's rewrite: never leave the response paused
+        // with nothing able to release it — pass the original through, then
+        // report why the rule didn't apply.
+        await forwardUnmodified(tabId, params.requestId);
+        throw new Error(`A Match & Replace rule's change to the response from ${original.request.url} was rejected by Chrome, so it was sent unmodified: ${err.message}`);
+      }
     }
     return;
   }
@@ -134,13 +158,15 @@ async function fulfill(tabId, fetchRequestId, response, record) {
 
 /** Forwards the response completely unmodified — prefers the response-stage-native command. */
 export async function forwardUnmodified(tabId, fetchRequestId) {
-  getPending(tabId).delete(fetchRequestId);
   try {
     await chrome.debugger.sendCommand({ tabId }, "Fetch.continueResponse", { requestId: fetchRequestId });
   } catch {
     // Fetch.continueResponse is Experimental in CDP; fall back for older Chrome builds.
     await chrome.debugger.sendCommand({ tabId }, "Fetch.continueRequest", { requestId: fetchRequestId });
   }
+  // Only once CDP accepted it: a rejected call leaves the response paused in
+  // Chrome, so it must stay listed and reachable by "Forward all" / detach.
+  getPending(tabId).delete(fetchRequestId);
 }
 
 /**
@@ -153,13 +179,13 @@ export async function forward(tabId, fetchRequestId) {
   if (!record || !responseActuallyChanged(record.original.response, record.item.response)) {
     return forwardUnmodified(tabId, fetchRequestId);
   }
-  getPending(tabId).delete(fetchRequestId);
   await markEdited(record.original.request.method, record.original.request.url, record.original.pausedAt, {
     kind: "response",
     original: record.original.response,
     edited: record.item.response,
   }).catch(() => {});
   await fulfill(tabId, fetchRequestId, record.item.response, record);
+  getPending(tabId).delete(fetchRequestId);
 }
 
 export async function forwardEdited(tabId, fetchRequestId, editedResponse) {
@@ -179,7 +205,6 @@ export async function forwardEdited(tabId, fetchRequestId, editedResponse) {
       );
     }
   }
-  getPending(tabId).delete(fetchRequestId);
   // Marks the eventual History entry as "edited" — see edited-tracker.js.
   // Keyed by the REQUEST's method/URL (unaffected by a response edit):
   // that's the identity History entries are built around.
@@ -191,11 +216,13 @@ export async function forwardEdited(tabId, fetchRequestId, editedResponse) {
     }).catch(() => {});
   }
   await fulfill(tabId, fetchRequestId, response, record);
+  // Only once CDP accepted it (see forwardUnmodified).
+  getPending(tabId).delete(fetchRequestId);
 }
 
 export async function drop(tabId, fetchRequestId, reason = "BlockedByClient") {
-  getPending(tabId).delete(fetchRequestId);
   await chrome.debugger.sendCommand({ tabId }, "Fetch.failRequest", { requestId: fetchRequestId, errorReason: reason });
+  getPending(tabId).delete(fetchRequestId);
 }
 
 export function getPendingItems(tabId) {

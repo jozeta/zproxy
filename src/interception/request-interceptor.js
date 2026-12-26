@@ -79,7 +79,16 @@ export async function handlePaused(tabId, params, { applyRules, manualPauseEnabl
         edited: item.request,
       }).catch(() => {});
     }
-    await continueWithItem(tabId, params.requestId, item.request, original.request);
+    try {
+      await continueWithItem(tabId, params.requestId, item.request, original.request);
+    } catch (err) {
+      // CDP rejected the rule's rewrite (e.g. a header name it won't accept).
+      // Never leave the request paused with nothing able to release it: send
+      // it on as the page made it, then report why the rule didn't apply.
+      if (item === original) throw err;
+      await chrome.debugger.sendCommand({ tabId }, "Fetch.continueRequest", { requestId: params.requestId });
+      throw new Error(`A Match & Replace rule's change to ${original.request.url} was rejected by Chrome, so it was sent unmodified: ${err.message}`);
+    }
     return;
   }
 
@@ -101,7 +110,10 @@ export function buildContinueParams(fetchRequestId, request, original) {
   const cdpParams = { requestId: fetchRequestId };
   if (!original || request.url !== original.url) cdpParams.url = request.url;
   if (!original || request.method !== original.method) cdpParams.method = request.method;
-  const bodyChanged = !original || (request.body ?? null) !== (original.body ?? null);
+  // null and "" are the same body: CDP leaves postData out for large or
+  // file uploads (original.body null), and the inspector's empty textarea
+  // reads back as "" — a header-only edit must not send postData: "".
+  const bodyChanged = !original || (request.body ?? "") !== (original.body ?? "");
   if (bodyChanged && typeof request.body === "string") cdpParams.postData = textToBase64(request.body);
   // Headers go along with a body change too — the original framing headers
   // describe the old body. Same fix as the response side
@@ -118,68 +130,80 @@ async function continueWithItem(tabId, fetchRequestId, request, original) {
   await chrome.debugger.sendCommand({ tabId }, "Fetch.continueRequest", buildContinueParams(fetchRequestId, request, original));
 }
 
+/**
+ * Marks the eventual History entry as "edited" — see edited-tracker.js.
+ * Keyed by the request exactly as the page sent it (`pageRequest`, before
+ * any content rule ran), NOT the edited one or the rule-rewritten one —
+ * confirmed empirically (a live console trace showed onCompleted reporting
+ * the pre-edit URL, never the edited one, for the same transaction) and
+ * consistent with Chromium's architecture: chrome.webRequest's
+ * onBeforeRequest captures the URL/method before CDP's Fetch domain ever
+ * gets a chance to intercept it, and nothing later in that request's
+ * webRequest lifecycle updates it — a Fetch.continueRequest URL/method
+ * override isn't a real HTTP redirect, it's an in-flight substitution
+ * invisible to webRequest's bookkeeping. So History's row for this
+ * transaction always shows the page's own method/URL, and that's the only
+ * key that can ever correlate with it. Best-effort: bookkeeping never
+ * blocks the forward.
+ */
+async function markIfEdited(item, pageRequest, sentRequest) {
+  if (!requestActuallyChanged(pageRequest, sentRequest)) return;
+  await markEdited(pageRequest.method, pageRequest.url, item.pausedAt, {
+    kind: "request",
+    original: pageRequest,
+    edited: sentRequest,
+  }).catch(() => {});
+}
+
+/**
+ * Sends `sentRequest` for a paused item, removing the item from the pending
+ * list only once CDP has accepted it. If CDP rejects the call, the request
+ * is still paused in Chrome, so it must stay listed (and reachable by
+ * "Forward all" / detach) rather than vanish with nothing able to release it.
+ */
+async function sendPending(tabId, fetchRequestId, sentRequest) {
+  const item = getPending(tabId).get(fetchRequestId);
+  const pageRequest = item && (originals.get(item) ?? item.request);
+  if (item) await markIfEdited(item, pageRequest, sentRequest);
+  await continueWithItem(tabId, fetchRequestId, sentRequest, pageRequest);
+  getPending(tabId).delete(fetchRequestId);
+  return pageRequest;
+}
+
+/** Forward as shown: with whatever content rules changed (flagged in History like a manual edit). */
 export async function forward(tabId, fetchRequestId) {
   const item = getPending(tabId).get(fetchRequestId);
-  getPending(tabId).delete(fetchRequestId);
-  if (item) return continueWithItem(tabId, fetchRequestId, item.request, originals.get(item));
+  if (item) {
+    await sendPending(tabId, fetchRequestId, item.request);
+    return;
+  }
   await chrome.debugger.sendCommand({ tabId }, "Fetch.continueRequest", { requestId: fetchRequestId });
 }
 
 export async function forwardEdited(tabId, fetchRequestId, editedRequest) {
-  const original = getPending(tabId).get(fetchRequestId);
-  getPending(tabId).delete(fetchRequestId);
-  // Marks the eventual History entry as "edited" — see edited-tracker.js.
-  // Keyed by the ORIGINAL method/URL, NOT the edited one — confirmed
-  // empirically (a live console trace showed onCompleted reporting the
-  // pre-edit URL, never the edited one, for the same transaction) and
-  // consistent with Chromium's architecture: chrome.webRequest's
-  // onBeforeRequest captures the URL/method before CDP's Fetch domain ever
-  // gets a chance to intercept it, and nothing later in that request's
-  // webRequest lifecycle (onSendHeaders, onCompleted, ...) updates it —
-  // a Fetch.continueRequest URL/method override isn't a real HTTP redirect
-  // (which DOES get a fresh onBeforeRequest-equivalent via onBeforeRedirect),
-  // it's an in-flight substitution invisible to webRequest's bookkeeping.
-  // So History's row for this transaction will always show the original
-  // request's method/URL, however the actual bytes were edited — meaning
-  // that's also the only key that can ever correlate with it.
-  if (original && requestActuallyChanged(original.request, editedRequest)) {
-    await markEdited(original.request.method, original.request.url, original.pausedAt, {
-      kind: "request",
-      original: original.request,
-      edited: editedRequest,
-    }).catch(() => {});
+  if (getPending(tabId).has(fetchRequestId)) {
+    await sendPending(tabId, fetchRequestId, editedRequest);
+    return;
   }
-  await continueWithItem(tabId, fetchRequestId, editedRequest, original && originals.get(original));
+  await continueWithItem(tabId, fetchRequestId, editedRequest, null);
 }
 
 export async function drop(tabId, fetchRequestId, reason = "BlockedByClient") {
-  getPending(tabId).delete(fetchRequestId);
   await chrome.debugger.sendCommand({ tabId }, "Fetch.failRequest", { requestId: fetchRequestId, errorReason: reason });
+  getPending(tabId).delete(fetchRequestId);
 }
 
 export async function forwardAndDontInterceptAgain(tabId, fetchRequestId, editedRequest) {
-  // Bug this replaces: this used to call forward(tabId, fetchRequestId),
-  // which re-fetches the ORIGINAL captured item from the pending map and
-  // sends that — completely ignoring whatever the caller had just edited in
-  // the inspector. The skip-rule key still needs the ORIGINAL method/URL
-  // (that's what future real requests from the page will actually look
-  // like — editing the URL here only affects this one forwarded instance),
-  // so it's read from the pending map before deleting it, while what's
-  // actually sent comes from `editedRequest`.
-  const original = getPending(tabId).get(fetchRequestId);
-  if (original) {
-    dontInterceptAgain.add(matchKey(original.request.method, original.request.url));
-    if (requestActuallyChanged(original.request, editedRequest)) {
-      // Keyed by the ORIGINAL method/URL — see forwardEdited() above for why.
-      await markEdited(original.request.method, original.request.url, original.pausedAt, {
-        kind: "request",
-        original: original.request,
-        edited: editedRequest,
-      }).catch(() => {});
-    }
+  // Sends what the caller just edited in the inspector (not the captured
+  // item), but the skip-rule key uses the page's own method/URL: that's what
+  // future real requests from the page will look like — editing the URL here
+  // only affects this one forwarded instance.
+  if (!getPending(tabId).has(fetchRequestId)) {
+    await continueWithItem(tabId, fetchRequestId, editedRequest, null);
+    return;
   }
-  getPending(tabId).delete(fetchRequestId);
-  return continueWithItem(tabId, fetchRequestId, editedRequest, original && originals.get(original));
+  const pageRequest = await sendPending(tabId, fetchRequestId, editedRequest);
+  dontInterceptAgain.add(matchKey(pageRequest.method, pageRequest.url));
 }
 
 export function clearDontInterceptAgain() {

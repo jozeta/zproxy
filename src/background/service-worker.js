@@ -1,7 +1,7 @@
 // ZProxy service worker — the single source of truth for traffic capture,
 // DNR rule sync, and debugger-based interception. See docs/ARCHITECTURE.md.
 import { registerTrafficListeners, onTrafficEntry } from "./traffic-manager.js";
-import { syncDnrRules } from "./dnr-rules.js";
+import { syncDnrRules, getDnrSyncStatus } from "./dnr-rules.js";
 import * as Interception from "./interception.js";
 import * as RequestInterceptor from "../interception/request-interceptor.js";
 import * as ResponseInterceptor from "../interception/response-interceptor.js";
@@ -103,7 +103,9 @@ const handlers = {
     const previous = await getScope();
     await saveScope(scope);
     await revealScopeIfNewlyDefined(previous, scope);
-    await syncDnrRules();
+    // A failed sync is recorded in rules:dnrStatus (shown by the view); the
+    // scope is already saved, so findings and History must still follow it.
+    await syncDnrRules().catch(() => {});
     findingsMonitor.schedule(0);
     passiveObserver.reevaluateAll().catch(() => {});
     return scope;
@@ -112,9 +114,11 @@ const handlers = {
   "rules:get": () => getRules(),
   "rules:save": async ({ rules }) => {
     await saveRules(rules);
-    await syncDnrRules();
+    await syncDnrRules().catch(() => {}); // recorded in rules:dnrStatus
     return rules;
   },
+
+  "rules:dnrStatus": () => getDnrSyncStatus(),
 
   "interceptRules:get": () => getInterceptRules(),
   "interceptRules:save": ({ interceptRules }) => saveInterceptRules(interceptRules),
@@ -169,7 +173,7 @@ const handlers = {
       const next = addHostToScope(current, host);
       await saveScope(next);
       await revealScopeIfNewlyDefined(current, next);
-      await syncDnrRules();
+      await syncDnrRules().catch(() => {}); // recorded in rules:dnrStatus; never blocks attaching
       findingsMonitor.schedule(0);
     }
     return Interception.attachTab(tabId);

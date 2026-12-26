@@ -378,6 +378,7 @@ async function handleFetchPaused(tabId, params) {
   if (isResponseStage) {
     await ResponseInterceptor.handlePaused(tabId, params, {
       applyRules: makeResponseRulesApplier(contentRules),
+      hasResponseRules: contentRules.some((r) => r.enabled && r.scope === "response"),
       manualPauseEnabled: settings.manualPauseEnabled,
       interceptRules,
       emit,
