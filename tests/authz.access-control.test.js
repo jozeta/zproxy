@@ -107,13 +107,13 @@ test("judgeReplay: two empty 204 responses are a bypass (same outcome as the ori
 });
 
 test("judgeReplay: fetch() follows redirects, so a replay that ended on a login page is enforced", () => {
-  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: "<form>Sign in</form>", redirected: true, finalUrl });
+  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: '<form action="/session"><input name="user"><input type="password" name="pw"></form>', redirected: true, finalUrl });
   assert.equal(judge(res(200, page), followed("https://shop.test/login?next=%2Faccount")), "enforced");
   assert.equal(judge(res(200, page), followed("https://shop.test/home")), "different");
 });
 
 test("judgeReplay: login words only count as whole path segments or a login host, never in the query", () => {
-  const followed = (finalUrl, body = "<h1>Other page</h1>") => ({ statusCode: 200, headers: [], body, redirected: true, finalUrl });
+  const followed = (finalUrl, body = '<form><input type="password" name="pw"></form>') => ({ statusCode: 200, headers: [], body, redirected: true, finalUrl });
   for (const url of ["https://shop.test/authors/42", "https://shop.test/docs/authentication", "https://shop.test/home?ref=login", "https://shop.test/blog/how-to-login-faster"]) {
     assert.equal(judge(res(200, page), followed(url)), "different", url);
   }
@@ -131,31 +131,51 @@ test("judgeReplay: a replay that got the original user's page is a bypass even i
 });
 
 test("judgeReplay: a sign-in-style host name only counts when the redirect leaves the request's host", () => {
-  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: "<h1>Dashboard</h1>", redirected: true, finalUrl });
+  const followed = (finalUrl, body = "<h1>Dashboard</h1>") => ({ statusCode: 200, headers: [], body, redirected: true, finalUrl });
+  const signIn = '<form><input type="password" name="pw"></form>';
   const requestUrl = "https://accounts.example.com/profile/7";
   // The app under test lives on accounts.example.com: a same-host redirect to a non-login path is just different.
   assert.equal(judge(res(200, page), followed("https://accounts.example.com/dashboard"), requestUrl), "different");
-  assert.equal(judge(res(200, page), followed("https://accounts.example.com/login"), requestUrl), "enforced");
+  assert.equal(judge(res(200, page), followed("https://accounts.example.com/login", signIn), requestUrl), "enforced");
   // Leaving for a separate sign-in host still counts.
-  assert.equal(judge(res(200, page), followed("https://login.idp.test/start?client_id=shop&response_type=code"), "https://shop.test/account"), "enforced");
+  assert.equal(judge(res(200, page), followed("https://login.idp.test/start?client_id=shop&response_type=code", signIn), "https://shop.test/account"), "enforced");
   // A relative Location resolves against the request's own host.
   assert.equal(judge(res(200, page), res(302, "", [{ name: "Location", value: "/dashboard" }]), requestUrl), "different");
 });
 
 test("judgeReplay: when the original user's own session has expired, nothing can be concluded", () => {
-  const loginPage = { statusCode: 200, headers: [], body: "<form>Sign in</form>", redirected: true, finalUrl: "https://app.test/login" };
+  const loginPage = { statusCode: 200, headers: [], body: '<form action="/session"><input name="user"><input type="password" name="pw"></form>', redirected: true, finalUrl: "https://app.test/login" };
   assert.equal(judge(loginPage, { ...loginPage }, "https://app.test/account"), "error");
 });
 
 test("judgeReplay: prefixed login pages and SAML endpoints count", () => {
-  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: "<form>Sign in</form>", redirected: true, finalUrl });
+  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: '<form action="/session"><input name="user"><input type="password" name="pw"></form>', redirected: true, finalUrl });
   for (const url of ["https://site.test/wp-login.php?redirect_to=%2Fwp-admin", "https://site.test/admin-login", "https://site.test/user_login", "https://idp.test/saml2/idp/SSOService.php"]) {
     assert.equal(judge(res(200, page), followed(url), "https://site.test/wp-admin/"), "enforced", url);
   }
 });
 
 test("judgeReplay: a sign-in-style host serving real content isn't a login page without a sign-in flow", () => {
-  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: "<h1>Order 7 (partial)</h1>", redirected: true, finalUrl });
+  const followed = (finalUrl, body = "<h1>Order 7 (partial)</h1>") => ({ statusCode: 200, headers: [], body, redirected: true, finalUrl });
   assert.equal(judge(res(200, page), followed("https://accounts.shop.test/orders/7"), "https://shop.test/orders/7"), "different");
-  assert.equal(judge(res(200, page), followed("https://accounts.shop.test/start?SAMLRequest=abc"), "https://shop.test/orders/7"), "enforced");
+  assert.equal(judge(res(200, page), followed("https://accounts.shop.test/start?SAMLRequest=abc", '<form><input type="password" name="pw"></form>'), "https://shop.test/orders/7"), "enforced");
+});
+
+test("judgeReplay: a login-looking URL alone never turns a real bypass into an error or enforced", () => {
+  const dashboard = { statusCode: 200, headers: [], body: page, redirected: true, finalUrl: "https://app.test/auth/dashboard" };
+  assert.equal(judge(dashboard, { ...dashboard }, "https://app.test/home"), "bypassed");
+  const partial = { statusCode: 200, headers: [], body: "<h1>Invoice 1042 (summary)</h1>", redirected: true, finalUrl: "https://app.test/auth/dashboard" };
+  assert.equal(judge(res(200, page), partial, "https://app.test/invoice/1042"), "different");
+});
+
+test("judgeReplay: a SAML auto-post page counts as a sign-in page", () => {
+  const samlPost = { statusCode: 200, headers: [], body: '<form method="post" action="https://idp.test/sso"><input type="hidden" name="SAMLRequest" value="x"></form>', redirected: true, finalUrl: "https://app.test/saml/login" };
+  assert.equal(judge(res(200, page), samlPost, "https://app.test/account"), "enforced");
+});
+
+test("judgeReplay: a - or _ prefix only counts for log-in / sign-in words", () => {
+  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: '<form><input type="password" name="pw"></form>', redirected: true, finalUrl });
+  assert.equal(judge(res(200, page), followed("https://site.test/docs/token-auth"), "https://site.test/x"), "different");
+  assert.equal(judge(res(200, page), followed("https://site.test/my-sso"), "https://site.test/x"), "different");
+  assert.equal(judge(res(200, page), followed("https://site.test/wp-login.php"), "https://site.test/x"), "enforced");
 });

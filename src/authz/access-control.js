@@ -110,11 +110,14 @@ function replayRefusedOrDifferent(replay, requestUrl) {
   return replay.statusCode === 401 || replay.statusCode === 403 || redirectsToLogin(replay, requestUrl) ? "enforced" : "different";
 }
 
-// A login word as a whole path segment, optionally with a prefix joined by
-// - or _ (/login, /users/sign_in, /wp-login.php, /admin-login, /auth/...),
-// plus SAML endpoints — never a bare substring (/authors,
-// /docs/authentication, /how-to-login-faster) or the query (?ref=login).
-const LOGIN_SEGMENT = /(?:^|[/_-])(?:log[-_]?in|sign[-_]?in|auth|authorize|sso|ssoservice|cas|saml2?|session\/new)(?=[/.;]|$)/i;
+// A login page's path: a log-in/sign-in word as a path segment, which may
+// carry a prefix joined by - or _ (/login, /users/sign_in, /wp-login.php,
+// /admin-login), or an auth/SSO/SAML endpoint as a WHOLE segment only
+// (/auth/..., /sso, /saml2/idp/SSOService.php) — never a bare substring
+// (/authors, /docs/authentication, /docs/token-auth) or the query.
+const LOGIN_SEGMENT = /(?:(?:^|[/_-])(?:log[-_]?in|sign[-_]?in)|(?:^|\/)(?:auth|authorize|sso|ssoservice|cas|saml2?|session\/new))(?=[/.;]|$)/i;
+// What a sign-in page contains: a password field, or a SAML auto-post form.
+const SIGN_IN_BODY = /<input\b[^>]*\btype\s*=\s*["']?password\b|\bname\s*=\s*["']?SAML(?:Request|Response)\b/i;
 // A dedicated sign-in host (login.microsoftonline.com, accounts.google.com)
 // counts only when the URL is also a sign-in flow (OAuth/SAML parameters):
 // such hosts can serve real content too.
@@ -161,8 +164,13 @@ function is2xx(status) {
 function redirectsToLogin(response, requestUrl) {
   // Replays go through fetch(), which follows redirects: a bounce to the
   // login page arrives as that page's 200, with only redirected/finalUrl
-  // (http-send.js) saying where it ended up.
-  if (response.redirected && isLoginUrl(response.finalUrl, requestUrl)) return true;
+  // (http-send.js) saying where it ended up. The URL alone isn't enough —
+  // an app's real pages can live under /auth/... — so the page must also
+  // BE a sign-in page; otherwise the verdict falls through to bypassed? or
+  // check rather than hiding a bypass behind a URL that only looks like one.
+  if (response.redirected) {
+    return isLoginUrl(response.finalUrl, requestUrl) && SIGN_IN_BODY.test(String(response.body ?? "").slice(0, MAX_COMPARED_CHARS));
+  }
   if (response.statusCode >= 300 && response.statusCode < 400) {
     const location = (response.headers || []).find((h) => h.name.toLowerCase() === "location")?.value || "";
     return location !== "" && isLoginUrl(location, requestUrl);

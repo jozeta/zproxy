@@ -8,6 +8,14 @@ a release bumps all four together.
 
 ## Unreleased
 
+### Fixed
+- Access Control: a URL that only looks like a login page no longer decides a
+  verdict on its own. A followed redirect counts as a sign-in page only when
+  the page has a password field or a SAML sign-in form, so a real bypass on an
+  app whose pages live under `/auth/...` isn't hidden as error or enforced.
+  A `-`/`_` prefix now only counts for log-in/sign-in words
+  (`/wp-login.php`), not for auth/SSO/SAML (`/docs/token-auth`).
+
 ## 0.4.5 — 2026-12-26
 
 ### Fixed
