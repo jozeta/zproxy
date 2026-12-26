@@ -111,3 +111,21 @@ test("judgeReplay: fetch() follows redirects, so a replay that ended on a login 
   assert.equal(judge(res(200, page), followed("https://shop.test/login?next=%2Faccount")), "enforced");
   assert.equal(judge(res(200, page), followed("https://shop.test/home")), "different");
 });
+
+test("judgeReplay: login words only count as whole path segments or a login host, never in the query", () => {
+  const followed = (finalUrl, body = "<h1>Other page</h1>") => ({ statusCode: 200, headers: [], body, redirected: true, finalUrl });
+  for (const url of ["https://shop.test/authors/42", "https://shop.test/docs/authentication", "https://shop.test/home?ref=login", "https://shop.test/blog/how-to-login-faster"]) {
+    assert.equal(judge(res(200, page), followed(url)), "different", url);
+  }
+  for (const url of ["https://shop.test/users/sign_in", "https://shop.test/auth/realms/x", "https://login.microsoftonline.com/t/oauth2/v2.0/authorize", "https://accounts.example.com/o/oauth2/auth"]) {
+    assert.equal(judge(res(200, page), followed(url)), "enforced", url);
+  }
+  const redirect3xx = (location) => res(302, "", [{ name: "Location", value: location }]);
+  assert.equal(judge(res(200, page), redirect3xx("/authors/42")), "different");
+  assert.equal(judge(res(200, page), redirect3xx("/login?next=/x")), "enforced");
+});
+
+test("judgeReplay: a replay that got the original user's page is a bypass even if it passed through a login-looking URL", () => {
+  const followed = { statusCode: 200, headers: [], body: page, redirected: true, finalUrl: "https://shop.test/login/welcome-back" };
+  assert.equal(judge(res(200, page), followed), "bypassed");
+});

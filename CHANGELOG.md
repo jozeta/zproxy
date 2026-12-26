@@ -8,6 +8,14 @@ a release bumps all four together.
 
 ## Unreleased
 
+### Fixed
+- Access Control: a replay that followed a redirect to any URL merely
+  containing a login word (`/authors/42`, `/docs/authentication`,
+  `?ref=login`) was marked enforced, which could hide a real bypass. Only
+  whole path segments (`/login`, `/users/sign_in`) or a sign-in host
+  (`login.…`, `accounts.…`) count now, and a replay that got the original
+  user's page is always flagged bypassed? first.
+
 ## 0.4.4 — 2026-12-26
 
 ### Fixed

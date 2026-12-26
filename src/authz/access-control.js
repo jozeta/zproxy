@@ -77,52 +77,59 @@ export function selectCandidates(history, { includeUnsafe = false, urlContains =
  *   "error"     — a send failed, so nothing can be concluded
  *
  * Refused means 401/403, or a redirect to a login/SSO page (a 3xx with that
- * Location, or a followed redirect whose final URL is one). Only a 2xx
- * original can be bypassed (if the original user wasn't let in either,
- * there's nothing to compare). "The same" tolerates small differences —
- * a rotating CSRF token or a timestamp would otherwise hide a real bypass —
- * by comparing the bodies' word sets (see bodiesMatch).
+ * Location, or a followed redirect whose final URL is one — see
+ * isLoginUrl). Only a 2xx original can be bypassed (if the original user
+ * wasn't let in either, there's nothing to compare). "The same" tolerates
+ * small differences — a rotating CSRF token or a timestamp would otherwise
+ * hide a real bypass — by comparing the bodies' word sets (see bodiesMatch).
+ *
+ * Getting the original user's page is checked BEFORE the login heuristics:
+ * a false "enforced" hides a real bypass, the one mistake this view must
+ * not make, so a URL that only looks like a login page never outranks
+ * evidence that the identity got in.
  */
 export function judgeReplay(original, replay) {
   if (!original || !replay) return "error";
-  if (isRefused(replay)) return "enforced";
-  if (!is2xx(original.statusCode)) return "different";
-  if (replay.statusCode === original.statusCode && bodiesMatch(original.body, replay.body)) return "bypassed";
+  if (replay.statusCode === 401 || replay.statusCode === 403) return "enforced";
+  if (is2xx(original.statusCode) && replay.statusCode === original.statusCode && bodiesMatch(original.body, replay.body)) return "bypassed";
+  if (redirectsToLogin(replay)) return "enforced";
   return "different";
 }
 
-const LOGIN_LOCATION = /log-?in|sign-?in|auth|sso|session\/new/i;
+// Whole path segments only (/login, /users/sign_in, /auth/realms/x), never
+// a substring (/authors, /docs/authentication) or the query (?ref=login).
+const LOGIN_SEGMENT = /(?:^|\/)(?:log[-_]?in|sign[-_]?in|auth|authorize|sso|cas|session\/new)(?=[/.;]|$)/i;
+// A dedicated sign-in host: login.microsoftonline.com, accounts.google.com, sso.corp.test.
+const LOGIN_HOST_LABEL = new Set(["login", "signin", "sso", "auth", "accounts"]);
 // Word overlap at or above this counts as "the same page".
 export const BODY_MATCH_THRESHOLD = 0.9;
 // Large bodies are compared on their first part only (keeps a big replay
 // table fast; a different resource differs well before this).
 const MAX_COMPARED_CHARS = 200_000;
 
-// Only the path and query: a login word in the host (auth.example.com
-// serving the real page) mustn't count, but /login, /signin, /sso/... must.
-function pathAndQuery(url) {
+/** True when `url` (absolute, or relative like a Location header) is a sign-in page. */
+export function isLoginUrl(url) {
+  let u;
   try {
-    const u = new URL(url);
-    return u.pathname + u.search;
+    u = new URL(url, "https://relative.invalid/");
   } catch {
-    return String(url || "");
+    return false;
   }
+  return LOGIN_HOST_LABEL.has(u.hostname.split(".")[0].toLowerCase()) || LOGIN_SEGMENT.test(u.pathname);
 }
 
 function is2xx(status) {
   return status >= 200 && status < 300;
 }
 
-function isRefused(response) {
-  const status = response.statusCode;
-  if (status === 401 || status === 403) return true;
+function redirectsToLogin(response) {
   // Replays go through fetch(), which follows redirects: a bounce to the
   // login page arrives as that page's 200, with only redirected/finalUrl
   // (http-send.js) saying where it ended up.
-  if (response.redirected && LOGIN_LOCATION.test(pathAndQuery(response.finalUrl))) return true;
-  if (status >= 300 && status < 400) {
+  if (response.redirected && isLoginUrl(response.finalUrl)) return true;
+  if (response.statusCode >= 300 && response.statusCode < 400) {
     const location = (response.headers || []).find((h) => h.name.toLowerCase() === "location")?.value || "";
-    return LOGIN_LOCATION.test(location);
+    return location !== "" && isLoginUrl(location);
   }
   return false;
 }
