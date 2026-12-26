@@ -76,7 +76,8 @@ export function selectCandidates(history, { includeUnsafe = false, urlContains =
  *   "different" — neither: a human needs to look (e.g. a 200 with other content)
  *   "error"     — a send failed, so nothing can be concluded
  *
- * Refused means 401/403, or a redirect to a login/SSO page. Only a 2xx
+ * Refused means 401/403, or a redirect to a login/SSO page (a 3xx with that
+ * Location, or a followed redirect whose final URL is one). Only a 2xx
  * original can be bypassed (if the original user wasn't let in either,
  * there's nothing to compare). "The same" tolerates small differences —
  * a rotating CSRF token or a timestamp would otherwise hide a real bypass —
@@ -97,6 +98,17 @@ export const BODY_MATCH_THRESHOLD = 0.9;
 // table fast; a different resource differs well before this).
 const MAX_COMPARED_CHARS = 200_000;
 
+// Only the path and query: a login word in the host (auth.example.com
+// serving the real page) mustn't count, but /login, /signin, /sso/... must.
+function pathAndQuery(url) {
+  try {
+    const u = new URL(url);
+    return u.pathname + u.search;
+  } catch {
+    return String(url || "");
+  }
+}
+
 function is2xx(status) {
   return status >= 200 && status < 300;
 }
@@ -104,6 +116,10 @@ function is2xx(status) {
 function isRefused(response) {
   const status = response.statusCode;
   if (status === 401 || status === 403) return true;
+  // Replays go through fetch(), which follows redirects: a bounce to the
+  // login page arrives as that page's 200, with only redirected/finalUrl
+  // (http-send.js) saying where it ended up.
+  if (response.redirected && LOGIN_LOCATION.test(pathAndQuery(response.finalUrl))) return true;
   if (status >= 300 && status < 400) {
     const location = (response.headers || []).find((h) => h.name.toLowerCase() === "location")?.value || "";
     return LOGIN_LOCATION.test(location);

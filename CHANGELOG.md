@@ -8,6 +8,8 @@ a release bumps all four together.
 
 ## Unreleased
 
+## 0.4.4 — 2026-12-26
+
 ### Fixed
 - Intercept: the Forward/Drop bar disappeared while you edited a paused item
   whenever anything else paused in the tab (constantly, during a page load),
@@ -15,7 +17,8 @@ a release bumps all four together.
 - Intercept: if Chrome rejected a Forward or Drop (for example a cleared
   status code, or a header name with a space), the item vanished from the list
   while Chrome kept the request paused, with nothing able to release it. Items
-  now stay listed until Chrome accepts the action. A Match & Replace rewrite
+  now stay listed until Chrome accepts the action (or reports the request
+  already gone, e.g. aborted by the page). A Match & Replace rewrite
   Chrome rejects now sends the request or response on unmodified, with a
   message saying why, instead of leaving it paused.
 - Intercept: editing only a header of a request whose body Chrome didn't hand
@@ -32,12 +35,16 @@ a release bumps all four together.
   made every later rule update fail silently, so disabled rules stayed active
   and a host removed from Scope kept getting static headers. Invalid rules are
   now skipped and named in both views; the rest always sync, and a failed
-  update clears the old rules rather than leaving them live.
+  update clears the old rules rather than leaving them live. URL-filter
+  regexes are checked by Chrome itself, so RE2 syntax like `(?i)` keeps
+  working.
+- Scope: a failed save no longer shows "Added … now in Scope"; the view shows
+  the saved Scope again.
 - Cookies: editing a host-only cookie created a second, domain-wide copy
   instead of changing it. "example.com" now stays host-only, as the form says;
   ".example.com" makes a domain cookie.
 - Access Control: replays never got a verdict. Each cell is now marked
-  enforced (401/403 or a redirect to a login page), bypassed? (same status and
+  enforced (401/403 or a redirect to a login page, also when followed), bypassed? (same status and
   the same or near-identical body as the original user), check, or error.
 
 ### Security

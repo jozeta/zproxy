@@ -5,6 +5,7 @@ import { textToBase64 } from "../utils/bytes.js";
 import { withCorrectedFramingHeaders, headersEqual } from "../parsers/headers.js";
 import { markEdited } from "../background/edited-tracker.js";
 import { shouldPauseForRules } from "./intercept-rules.js";
+import { releasePending } from "./cdp-errors.js";
 
 const pendingByTab = new Map(); // tabId -> Map(fetchRequestId -> PendingItem)
 const dontInterceptAgain = new Set(); // "METHOD url" keys, cleared on service worker restart by design
@@ -157,16 +158,16 @@ async function markIfEdited(item, pageRequest, sentRequest) {
 
 /**
  * Sends `sentRequest` for a paused item, removing the item from the pending
- * list only once CDP has accepted it. If CDP rejects the call, the request
- * is still paused in Chrome, so it must stay listed (and reachable by
- * "Forward all" / detach) rather than vanish with nothing able to release it.
+ * list once CDP has accepted it (or says it's already gone — see
+ * cdp-errors.js). If CDP rejects the parameters, the request is still paused
+ * in Chrome, so it must stay listed (and reachable by "Forward all" /
+ * detach) rather than vanish with nothing able to release it.
  */
 async function sendPending(tabId, fetchRequestId, sentRequest) {
   const item = getPending(tabId).get(fetchRequestId);
   const pageRequest = item && (originals.get(item) ?? item.request);
   if (item) await markIfEdited(item, pageRequest, sentRequest);
-  await continueWithItem(tabId, fetchRequestId, sentRequest, pageRequest);
-  getPending(tabId).delete(fetchRequestId);
+  await releasePending(getPending(tabId), fetchRequestId, () => continueWithItem(tabId, fetchRequestId, sentRequest, pageRequest));
   return pageRequest;
 }
 
@@ -189,8 +190,9 @@ export async function forwardEdited(tabId, fetchRequestId, editedRequest) {
 }
 
 export async function drop(tabId, fetchRequestId, reason = "BlockedByClient") {
-  await chrome.debugger.sendCommand({ tabId }, "Fetch.failRequest", { requestId: fetchRequestId, errorReason: reason });
-  getPending(tabId).delete(fetchRequestId);
+  await releasePending(getPending(tabId), fetchRequestId, () =>
+    chrome.debugger.sendCommand({ tabId }, "Fetch.failRequest", { requestId: fetchRequestId, errorReason: reason })
+  );
 }
 
 export async function forwardAndDontInterceptAgain(tabId, fetchRequestId, editedRequest) {

@@ -165,3 +165,33 @@ test("request: Forward (edited) after a URL rule is keyed by the URL the page se
   assert.ok(diff);
   assert.equal(diff.original.url, pageUrl);
 });
+
+// --- a request Chrome has already cancelled must not stay listed forever ---
+
+test("request: when Chrome says the interception is gone, Forward and Drop drop the item from the list", async () => {
+  for (const act of [(id) => RQ.forward(1, id), (id) => RQ.drop(1, id)]) {
+    failWhen = () => false;
+    const p = requestParams();
+    await RQ.handlePaused(1, p, opts());
+    failWhen = () => true;
+    const real = globalThis.chrome.debugger.sendCommand;
+    globalThis.chrome.debugger.sendCommand = async () => {
+      throw new Error("Invalid InterceptionId.");
+    };
+    await assert.rejects(act(p.requestId));
+    globalThis.chrome.debugger.sendCommand = real;
+    assert.equal(pendingIds(RQ, 1).includes(p.requestId), false);
+  }
+});
+
+test("response: when Chrome says the interception is gone, Drop drops the item from the list", async () => {
+  const p = responseParams();
+  await RS.handlePaused(2, p, opts());
+  const real = globalThis.chrome.debugger.sendCommand;
+  globalThis.chrome.debugger.sendCommand = async () => {
+    throw new Error("Invalid InterceptionId.");
+  };
+  await assert.rejects(RS.drop(2, p.requestId));
+  globalThis.chrome.debugger.sendCommand = real;
+  assert.equal(pendingIds(RS, 2).includes(p.requestId), false);
+});

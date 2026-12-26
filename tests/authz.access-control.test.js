@@ -105,3 +105,9 @@ test("judgeReplay: when the original user wasn't let in either, nothing can be a
 test("judgeReplay: two empty 204 responses are a bypass (same outcome as the original user)", () => {
   assert.equal(judge(res(204), res(204)), "bypassed");
 });
+
+test("judgeReplay: fetch() follows redirects, so a replay that ended on a login page is enforced", () => {
+  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: "<form>Sign in</form>", redirected: true, finalUrl });
+  assert.equal(judge(res(200, page), followed("https://shop.test/login?next=%2Faccount")), "enforced");
+  assert.equal(judge(res(200, page), followed("https://shop.test/home")), "different");
+});

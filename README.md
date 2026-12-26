@@ -2,7 +2,7 @@
 
 **Inspect. Intercept. Modify.**
 
-**Version 0.4.3** · [Changelog](CHANGELOG.md)
+**Version 0.4.4** · [Changelog](CHANGELOG.md)
 
 A lightweight, browser-native Chrome (Manifest V3) extension for inspecting
 and intercepting your own browser's HTTP traffic, inspired by the day-to-day
@@ -112,16 +112,17 @@ calls — so text uses your platform's UI font. The panes in Intercept,
 Repeater, and Findings are resizable: drag the handle between them, or focus
 it and use the arrow keys.
 
-## What's new in 0.4.3
+## What's new in 0.4.4
 
-A fix release from a bug check and code review:
+A fix release from a bug check:
 
-- Passive checks no longer stall on hostile pages: a crafted response body could keep ZProxy's background worker busy for up to a minute, holding up paused Intercept requests. Those bodies now take milliseconds.
-- History stays saveable: once it outgrew Chrome's 10 MB storage limit it silently stopped being saved. It now keeps under 8 MB by dropping the oldest response bodies first (their findings are kept), and the History view says when that happens or if a save fails.
-- Form checks read the right part of the page on pages with characters like "İ" and with custom elements such as `<form-field>`.
-- Repeater no longer draws over another view, or loses restored tabs, when you switch views while it opens.
+- **Intercept:** Forward/Drop no longer disappear while you edit a paused request on a busy page. A Forward or Drop that Chrome rejects no longer loses the request (it used to stay paused forever). Editing only a header no longer empties a file upload. Response bodies are only downloaded when something needs them, so streaming responses aren't held.
+- **Match & Replace and Scope:** one static rule Chrome can't apply (a bad regex, header name or redirect URL) is skipped and named in both views, instead of silently freezing every rule. Removing a host from Scope now always removes its static rules.
+- **Cookies:** editing a host-only cookie changes it instead of adding a second, domain-wide copy.
+- **Access Control:** replays now get a verdict: *enforced*, *bypassed?*, *check* or *error*.
+- **Security CI:** dependency advisory fixed, and the fake keys in the tests are marked so the secret scan passes.
 
-Older versions: see [CHANGELOG.md](CHANGELOG.md) (0.4.2: Trusted Types on extension pages, two unused permissions removed, security CI).
+Older versions: see [CHANGELOG.md](CHANGELOG.md) (0.4.3: passive checks no longer stall on hostile pages, History stays under Chrome's storage limit).
 
 ## Screenshots
 

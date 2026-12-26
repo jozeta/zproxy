@@ -14,6 +14,7 @@ import { textToBase64, base64ToText } from "../utils/bytes.js";
 import { withCorrectedFramingHeaders, headersEqual } from "../parsers/headers.js";
 import { markEdited } from "../background/edited-tracker.js";
 import { shouldPauseForRules } from "./intercept-rules.js";
+import { releasePending } from "./cdp-errors.js";
 
 const pendingByTab = new Map(); // tabId -> Map(fetchRequestId -> { item, original, rawBase64, display })
 const MAX_INSPECT_BODY_BYTES = 500_000; // avoid freezing the UI on huge responses (perf requirement)
@@ -158,15 +159,17 @@ async function fulfill(tabId, fetchRequestId, response, record) {
 
 /** Forwards the response completely unmodified — prefers the response-stage-native command. */
 export async function forwardUnmodified(tabId, fetchRequestId) {
-  try {
-    await chrome.debugger.sendCommand({ tabId }, "Fetch.continueResponse", { requestId: fetchRequestId });
-  } catch {
-    // Fetch.continueResponse is Experimental in CDP; fall back for older Chrome builds.
-    await chrome.debugger.sendCommand({ tabId }, "Fetch.continueRequest", { requestId: fetchRequestId });
-  }
-  // Only once CDP accepted it: a rejected call leaves the response paused in
-  // Chrome, so it must stay listed and reachable by "Forward all" / detach.
-  getPending(tabId).delete(fetchRequestId);
+  // Removed from the list only once CDP accepted it, or says it's gone (see
+  // cdp-errors.js): a rejected call leaves the response paused in Chrome,
+  // so it must stay listed and reachable by "Forward all" / detach.
+  await releasePending(getPending(tabId), fetchRequestId, async () => {
+    try {
+      await chrome.debugger.sendCommand({ tabId }, "Fetch.continueResponse", { requestId: fetchRequestId });
+    } catch {
+      // Fetch.continueResponse is Experimental in CDP; fall back for older Chrome builds.
+      await chrome.debugger.sendCommand({ tabId }, "Fetch.continueRequest", { requestId: fetchRequestId });
+    }
+  });
 }
 
 /**
@@ -184,8 +187,7 @@ export async function forward(tabId, fetchRequestId) {
     original: record.original.response,
     edited: record.item.response,
   }).catch(() => {});
-  await fulfill(tabId, fetchRequestId, record.item.response, record);
-  getPending(tabId).delete(fetchRequestId);
+  await releasePending(getPending(tabId), fetchRequestId, () => fulfill(tabId, fetchRequestId, record.item.response, record));
 }
 
 export async function forwardEdited(tabId, fetchRequestId, editedResponse) {
@@ -215,14 +217,13 @@ export async function forwardEdited(tabId, fetchRequestId, editedResponse) {
       edited: response,
     }).catch(() => {});
   }
-  await fulfill(tabId, fetchRequestId, response, record);
-  // Only once CDP accepted it (see forwardUnmodified).
-  getPending(tabId).delete(fetchRequestId);
+  await releasePending(getPending(tabId), fetchRequestId, () => fulfill(tabId, fetchRequestId, response, record));
 }
 
 export async function drop(tabId, fetchRequestId, reason = "BlockedByClient") {
-  await chrome.debugger.sendCommand({ tabId }, "Fetch.failRequest", { requestId: fetchRequestId, errorReason: reason });
-  getPending(tabId).delete(fetchRequestId);
+  await releasePending(getPending(tabId), fetchRequestId, () =>
+    chrome.debugger.sendCommand({ tabId }, "Fetch.failRequest", { requestId: fetchRequestId, errorReason: reason })
+  );
 }
 
 export function getPendingItems(tabId) {

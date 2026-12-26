@@ -93,3 +93,23 @@ test("with nothing wrong, the status has no skipped rules and no error", async (
   await syncDnrRules();
   assert.deepEqual(getDnrSyncStatus(), { error: null, skipped: [] });
 });
+
+test("valid RE2 that JavaScript can't parse is kept when Chrome's own check accepts it", async () => {
+  chrome.declarativeNetRequest.isRegexSupported = async ({ regex }) => (regex.includes("(?=") ? { isSupported: false, reason: "syntaxError" } : { isSupported: true });
+  try {
+    await saveScope(scope(["a.test"]));
+    await saveRules([rule({ name: "case-insensitive", urlFilter: "/(?i)\\/api\\//" }), rule({ name: "named group", urlFilter: "/(?P<id>\\d+)/" }), rule({ name: "lookahead", urlFilter: "/(?=a)b/" })]);
+    const result = await syncDnrRules();
+    assert.equal(live.length, 2);
+    assert.deepEqual(result.skipped.map((s) => s.name), ["lookahead"]);
+  } finally {
+    delete chrome.declarativeNetRequest.isRegexSupported;
+  }
+});
+
+test("the fallback regex check doesn't flag escaped text that only looks like a lookahead or backreference", () => {
+  const cond = { requestDomains: ["a.test"], resourceTypes: ["xmlhttprequest"] };
+  const regex = (regexFilter) => ({ id: 1, condition: { ...cond, regexFilter }, action: { type: "block" } });
+  assert.equal(dnrRuleProblem(regex("\\(\\?=x")), null);
+  assert.equal(dnrRuleProblem(regex("a\\\\1")), null);
+});

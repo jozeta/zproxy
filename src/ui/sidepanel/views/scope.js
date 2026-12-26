@@ -170,7 +170,10 @@ export function renderScope(container, ctx) {
       }
     }
     scope = addPatternToScope(scope, sitePattern);
-    await save();
+    if (!(await save())) {
+      siteStatus.textContent = "";
+      return;
+    }
     enabledCheck.checked = scope.enabled;
     hostNotice.hidden = await ctx.api("permissions:hasHostAccess");
     renderLists();
@@ -187,17 +190,25 @@ export function renderScope(container, ctx) {
   const listsHost = el("div");
   container.appendChild(listsHost);
 
+  /** Saves Scope; false (with a warning, and the view reset to what's actually saved) if that failed. */
   async function save() {
     try {
       await ctx.api("scope:save", { scope });
     } catch (err) {
       dnrNotice.hidden = false;
       dnrNotice.textContent = `⚠ Couldn't save Scope: ${err.message}`;
-      return;
+      // Callers have already changed the local copy (a pattern added, the
+      // checkbox ticked): show the saved Scope again, not a state that
+      // never took effect.
+      scope = await ctx.api("scope:get").catch(() => scope);
+      enabledCheck.checked = scope.enabled;
+      renderLists();
+      return false;
     }
     refreshSiteButton();
     // Scope gates every static rule, so a sync problem matters here too.
     await showDnrStatus(ctx, dnrNotice);
+    return true;
   }
 
   function renderLists() {

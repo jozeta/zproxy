@@ -115,16 +115,20 @@ const HEADER_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
  * Why DNR would reject `dnrRule`, or null if it looks valid. Catches the
  * common cases up front so one rule typed mid-edit (rules save as you type)
  * is skipped with a clear message instead of failing the whole update.
- * Chrome is the final word: regexes are also checked with
- * isRegexSupported() at sync time, and anything Chrome still rejects is
- * isolated by syncDnrRulesNow().
+ * Anything Chrome still rejects is isolated by syncDnrRulesNow().
+ *
+ * `checkRegex`: DNR regexes are RE2, not JavaScript — RE2 accepts (?i) and
+ * (?P<name>...), which new RegExp() rejects — so when Chrome's own
+ * isRegexSupported() is available the sync passes false and lets Chrome
+ * decide. These JavaScript-based checks are only the fallback.
  */
-export function dnrRuleProblem(dnrRule) {
+export function dnrRuleProblem(dnrRule, { checkRegex = true } = {}) {
   const { regexFilter } = dnrRule.condition || {};
-  if (regexFilter !== undefined) {
-    // RE2 (what DNR uses) has no lookaround or backreferences.
-    if (/\(\?<?[=!]/.test(regexFilter)) return "URL filter uses a lookahead or lookbehind, which Chrome's rule engine doesn't support";
-    if (/\\[1-9]/.test(regexFilter)) return "URL filter uses a backreference, which Chrome's rule engine doesn't support";
+  if (regexFilter !== undefined && checkRegex) {
+    // RE2 has no lookaround or backreferences. "Unescaped" = preceded by an
+    // even number of backslashes, so \(?= (literal text) isn't flagged.
+    if (/(?:^|[^\\])(?:\\\\)*\(\?<?[=!]/.test(regexFilter)) return "URL filter uses a lookahead or lookbehind, which Chrome's rule engine doesn't support";
+    if (/(?:^|[^\\])(?:\\\\)*\\[1-9]/.test(regexFilter)) return "URL filter uses a backreference, which Chrome's rule engine doesn't support";
     try {
       new RegExp(regexFilter);
     } catch (err) {
@@ -196,7 +200,8 @@ async function syncDnrRulesNow() {
   for (const [index, rule] of rules.entries()) {
     const dnrRule = toDnrRule(rule, index, scopeDomains);
     if (!dnrRule) continue;
-    const problem = dnrRuleProblem(dnrRule) ?? (await regexProblem(dnrRule.condition.regexFilter));
+    const chromeChecksRegex = typeof chrome.declarativeNetRequest.isRegexSupported === "function";
+    const problem = dnrRuleProblem(dnrRule, { checkRegex: !chromeChecksRegex }) ?? (await regexProblem(dnrRule.condition.regexFilter));
     if (problem) {
       skipped.push({ index, name: rule.name || `Rule ${index + 1}`, problem });
       continue;
