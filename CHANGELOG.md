@@ -8,13 +8,20 @@ a release bumps all four together.
 
 ## Unreleased
 
+## 0.4.5 — 2026-12-26
+
 ### Fixed
 - Access Control: a replay that followed a redirect to any URL merely
   containing a login word (`/authors/42`, `/docs/authentication`,
-  `?ref=login`) was marked enforced, which could hide a real bypass. Only
-  whole path segments (`/login`, `/users/sign_in`) or a sign-in host
-  (`login.…`, `accounts.…`, when the redirect leaves the app's own host) count now, and a replay that got the original
-  user's page is always flagged bypassed? first.
+  `?ref=login`) was marked enforced, which could hide a real bypass. A login
+  page is now a whole path segment, optionally prefixed (`/login`,
+  `/users/sign_in`, `/wp-login.php`), a SAML endpoint, or a separate sign-in
+  host (`login.…`, `accounts.…`) in the middle of an OAuth/SAML sign-in. The
+  query is ignored, and a replay that got the original user's page is flagged
+  bypassed? before any URL heuristic.
+- Access Control: when the original user's own session had expired, every
+  replay matched the same login page and read bypassed?. It now reads error:
+  log in again and rerun.
 
 ## 0.4.4 — 2026-12-26
 

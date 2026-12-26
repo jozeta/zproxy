@@ -137,7 +137,25 @@ test("judgeReplay: a sign-in-style host name only counts when the redirect leave
   assert.equal(judge(res(200, page), followed("https://accounts.example.com/dashboard"), requestUrl), "different");
   assert.equal(judge(res(200, page), followed("https://accounts.example.com/login"), requestUrl), "enforced");
   // Leaving for a separate sign-in host still counts.
-  assert.equal(judge(res(200, page), followed("https://login.idp.test/start"), "https://shop.test/account"), "enforced");
+  assert.equal(judge(res(200, page), followed("https://login.idp.test/start?client_id=shop&response_type=code"), "https://shop.test/account"), "enforced");
   // A relative Location resolves against the request's own host.
   assert.equal(judge(res(200, page), res(302, "", [{ name: "Location", value: "/dashboard" }]), requestUrl), "different");
+});
+
+test("judgeReplay: when the original user's own session has expired, nothing can be concluded", () => {
+  const loginPage = { statusCode: 200, headers: [], body: "<form>Sign in</form>", redirected: true, finalUrl: "https://app.test/login" };
+  assert.equal(judge(loginPage, { ...loginPage }, "https://app.test/account"), "error");
+});
+
+test("judgeReplay: prefixed login pages and SAML endpoints count", () => {
+  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: "<form>Sign in</form>", redirected: true, finalUrl });
+  for (const url of ["https://site.test/wp-login.php?redirect_to=%2Fwp-admin", "https://site.test/admin-login", "https://site.test/user_login", "https://idp.test/saml2/idp/SSOService.php"]) {
+    assert.equal(judge(res(200, page), followed(url), "https://site.test/wp-admin/"), "enforced", url);
+  }
+});
+
+test("judgeReplay: a sign-in-style host serving real content isn't a login page without a sign-in flow", () => {
+  const followed = (finalUrl) => ({ statusCode: 200, headers: [], body: "<h1>Order 7 (partial)</h1>", redirected: true, finalUrl });
+  assert.equal(judge(res(200, page), followed("https://accounts.shop.test/orders/7"), "https://shop.test/orders/7"), "different");
+  assert.equal(judge(res(200, page), followed("https://accounts.shop.test/start?SAMLRequest=abc"), "https://shop.test/orders/7"), "enforced");
 });

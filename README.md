@@ -2,7 +2,7 @@
 
 **Inspect. Intercept. Modify.**
 
-**Version 0.4.4** · [Changelog](CHANGELOG.md)
+**Version 0.4.5** · [Changelog](CHANGELOG.md)
 
 A lightweight, browser-native Chrome (Manifest V3) extension for inspecting
 and intercepting your own browser's HTTP traffic, inspired by the day-to-day
@@ -112,17 +112,11 @@ calls — so text uses your platform's UI font. The panes in Intercept,
 Repeater, and Findings are resizable: drag the handle between them, or focus
 it and use the arrow keys.
 
-## What's new in 0.4.4
+## What's new in 0.4.5
 
-A fix release from a bug check:
+- **Access Control verdicts are more accurate.** A replay is only *enforced* when it was refused (401/403) or sent to a real sign-in page (`/login`, `/wp-login.php`, an OAuth or SAML sign-in), never because a URL merely contains a word like "auth". A replay that got the original user's page is always flagged *bypassed?*. If your own session has expired, rows read *error* instead of a wall of false bypasses: log in again and rerun.
 
-- **Intercept:** Forward/Drop no longer disappear while you edit a paused request on a busy page. A Forward or Drop that Chrome rejects no longer loses the request (it used to stay paused forever). Editing only a header no longer empties a file upload. Response bodies are only downloaded when something needs them, so streaming responses aren't held.
-- **Match & Replace and Scope:** one static rule Chrome can't apply (a bad regex, header name or redirect URL) is skipped and named in both views, instead of silently freezing every rule. Removing a host from Scope now always removes its static rules.
-- **Cookies:** editing a host-only cookie changes it instead of adding a second, domain-wide copy.
-- **Access Control:** replays now get a verdict: *enforced*, *bypassed?*, *check* or *error*.
-- **Security CI:** dependency advisory fixed, and the fake keys in the tests are marked so the secret scan passes.
-
-Older versions: see [CHANGELOG.md](CHANGELOG.md) (0.4.3: passive checks no longer stall on hostile pages, History stays under Chrome's storage limit).
+Older versions: see [CHANGELOG.md](CHANGELOG.md) (0.4.4: Intercept no longer loses edits or paused requests, invalid static rules no longer freeze Match & Replace and Scope, host-only cookies edit correctly, Access Control verdicts).
 
 ## Screenshots
 

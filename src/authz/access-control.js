@@ -92,17 +92,34 @@ export function selectCandidates(history, { includeUnsafe = false, urlContains =
  */
 export function judgeReplay(original, replay, requestUrl) {
   if (!original || !replay) return "error";
+  // The original user wasn't let in either: only a refusal tells us anything.
+  if (original.statusCode === 401 || original.statusCode === 403) return replayRefusedOrDifferent(replay, requestUrl);
+  // The original re-send carries the browser's own session. If even that
+  // landed on a login page, the session has expired: every replay would
+  // "match" the same login page, so nothing can be concluded.
+  if (redirectsToLogin(original, requestUrl)) return "error";
   if (replay.statusCode === 401 || replay.statusCode === 403) return "enforced";
   if (is2xx(original.statusCode) && replay.statusCode === original.statusCode && bodiesMatch(original.body, replay.body)) return "bypassed";
   if (redirectsToLogin(replay, requestUrl)) return "enforced";
   return "different";
 }
 
-// Whole path segments only (/login, /users/sign_in, /auth/realms/x), never
-// a substring (/authors, /docs/authentication) or the query (?ref=login).
-const LOGIN_SEGMENT = /(?:^|\/)(?:log[-_]?in|sign[-_]?in|auth|authorize|sso|cas|session\/new)(?=[/.;]|$)/i;
-// A dedicated sign-in host: login.microsoftonline.com, accounts.google.com, sso.corp.test.
+// The original user wasn't let in either (401/403): only a refusal is a
+// meaningful answer; anything else needs a human look.
+function replayRefusedOrDifferent(replay, requestUrl) {
+  return replay.statusCode === 401 || replay.statusCode === 403 || redirectsToLogin(replay, requestUrl) ? "enforced" : "different";
+}
+
+// A login word as a whole path segment, optionally with a prefix joined by
+// - or _ (/login, /users/sign_in, /wp-login.php, /admin-login, /auth/...),
+// plus SAML endpoints — never a bare substring (/authors,
+// /docs/authentication, /how-to-login-faster) or the query (?ref=login).
+const LOGIN_SEGMENT = /(?:^|[/_-])(?:log[-_]?in|sign[-_]?in|auth|authorize|sso|ssoservice|cas|saml2?|session\/new)(?=[/.;]|$)/i;
+// A dedicated sign-in host (login.microsoftonline.com, accounts.google.com)
+// counts only when the URL is also a sign-in flow (OAuth/SAML parameters):
+// such hosts can serve real content too.
 const LOGIN_HOST_LABEL = new Set(["login", "signin", "sso", "auth", "accounts"]);
+const SIGN_IN_FLOW_PARAMS = ["client_id", "response_type", "samlrequest", "relaystate", "redirect_uri"];
 // Word overlap at or above this counts as "the same page".
 export const BODY_MATCH_THRESHOLD = 0.9;
 // Large bodies are compared on their first part only (keeps a big replay
@@ -113,8 +130,9 @@ const MAX_COMPARED_CHARS = 200_000;
  * True when `url` (absolute, or relative like a Location header, resolved
  * against `requestUrl`) is a sign-in page. A sign-in-style host name
  * (login., accounts., …) only counts when the redirect leaves the request's
- * own host: an app that itself lives on accounts.example.com redirecting to
- * /dashboard isn't sending anyone to log in.
+ * own host AND carries a sign-in flow (OAuth/SAML parameters): an app on
+ * accounts.example.com redirecting to /dashboard, or such a host serving
+ * real content, isn't sending anyone to log in.
  */
 export function isLoginUrl(url, requestUrl) {
   let base = null;
@@ -131,7 +149,9 @@ export function isLoginUrl(url, requestUrl) {
   }
   if (LOGIN_SEGMENT.test(u.pathname)) return true;
   const leavesHost = !base || u.hostname !== base.hostname;
-  return leavesHost && u.hostname !== "relative.invalid" && LOGIN_HOST_LABEL.has(u.hostname.split(".")[0].toLowerCase());
+  if (!leavesHost || u.hostname === "relative.invalid" || !LOGIN_HOST_LABEL.has(u.hostname.split(".")[0].toLowerCase())) return false;
+  const params = [...u.searchParams.keys()].map((k) => k.toLowerCase());
+  return SIGN_IN_FLOW_PARAMS.some((p) => params.includes(p));
 }
 
 function is2xx(status) {
